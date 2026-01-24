@@ -38,6 +38,7 @@ pub struct TerminalOutput {
     pub cursor_x: usize,
     pub cursor_y: usize,
     pub cursor_visible: bool,
+    pub bracketed_paste_mode: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -211,12 +212,14 @@ pub async fn stream_terminal(
                         let dirty_rows = term.screen_mut().take_dirty_rows();
                         let (cursor_x, cursor_y) = term.screen().cursor_position();
                         let cursor_visible = term.screen().is_cursor_visible();
+                        let bracketed_paste_mode = term.is_bracketed_paste_enabled();
 
                         TerminalOutput {
                             dirty_rows,
                             cursor_x,
                             cursor_y,
                             cursor_visible,
+                            bracketed_paste_mode,
                         }
                     };
 
