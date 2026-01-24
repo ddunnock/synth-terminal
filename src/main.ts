@@ -1,0 +1,207 @@
+/**
+ * Synthwave Terminal - Main Entry Point
+ */
+
+import { invoke, Channel } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { TerminalRenderer } from './renderer';
+import { setupKeyboardHandler } from './keyboard';
+
+// Types matching Rust structs
+interface Cell {
+  char: string;
+  style: CellStyle;
+}
+
+interface CellStyle {
+  fg: Color;
+  bg: Color;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strikethrough: boolean;
+  dim: boolean;
+  blink: boolean;
+  reverse: boolean;
+  hidden: boolean;
+}
+
+type Color = 
+  | { Named: NamedColor }
+  | { Indexed: number }
+  | { Rgb: [number, number, number] };
+
+type NamedColor = 
+  | 'Black' | 'Red' | 'Green' | 'Yellow' | 'Blue' | 'Magenta' | 'Cyan' | 'White'
+  | 'BrightBlack' | 'BrightRed' | 'BrightGreen' | 'BrightYellow' | 'BrightBlue' 
+  | 'BrightMagenta' | 'BrightCyan' | 'BrightWhite' | 'Foreground' | 'Background';
+
+interface ScreenState {
+  cols: number;
+  rows: number;
+  cells: Cell[][];
+  cursor_x: number;
+  cursor_y: number;
+  cursor_visible: boolean;
+}
+
+interface ScreenUpdate {
+  dirty_rows: [number, Cell[]][];
+  cursor_x: number;
+  cursor_y: number;
+  cursor_visible: boolean;
+}
+
+// TerminalOutput matches Rust TerminalOutput struct (same as ScreenUpdate)
+interface TerminalOutput {
+  dirty_rows: [number, Cell[]][];
+  cursor_x: number;
+  cursor_y: number;
+  cursor_visible: boolean;
+}
+
+interface CreateTerminalResponse {
+  id: number;
+  initial_state: ScreenState;
+}
+
+// Global state
+let terminalId: number | null = null;
+let renderer: TerminalRenderer | null = null;
+let streamChannel: Channel<TerminalOutput> | null = null;
+
+// Calculate terminal dimensions based on container size
+function calculateDimensions(): { cols: number; rows: number } {
+  const container = document.getElementById('terminal-container')!;
+  const rect = container.getBoundingClientRect();
+  
+  // Approximate character size (will be refined by renderer)
+  const charWidth = 8;
+  const charHeight = 16;
+  
+  const cols = Math.floor((rect.width - 24) / charWidth);
+  const rows = Math.floor((rect.height - 24) / charHeight);
+  
+  return { cols: Math.max(cols, 80), rows: Math.max(rows, 24) };
+}
+
+// Initialize terminal
+async function initTerminal() {
+  const { cols, rows } = calculateDimensions();
+  
+  try {
+    const response = await invoke<CreateTerminalResponse>('create_terminal', { cols, rows });
+    terminalId = response.id;
+    
+    // Initialize renderer
+    const canvas = document.getElementById('terminal-canvas') as HTMLCanvasElement;
+    const overlay = document.getElementById('terminal-overlay')!;
+    renderer = new TerminalRenderer(canvas, overlay, cols, rows);
+    
+    // Render initial state
+    renderer.renderFullScreen(response.initial_state);
+    
+    // Start streaming terminal updates via Channel API
+    startTerminalStream();
+    
+    // Setup keyboard input
+    setupKeyboardHandler(async (data: string) => {
+      if (terminalId !== null) {
+        await invoke('write_to_terminal', { id: terminalId, data });
+      }
+    });
+    
+    console.log('Terminal initialized:', terminalId);
+  } catch (error) {
+    console.error('Failed to create terminal:', error);
+  }
+}
+
+// Start terminal output streaming via Channel API (event-driven, no polling)
+async function startTerminalStream() {
+  if (terminalId === null || renderer === null) return;
+
+  // Create a Channel for receiving terminal updates
+  streamChannel = new Channel<TerminalOutput>();
+
+  // Handle incoming terminal updates
+  streamChannel.onmessage = (update: TerminalOutput) => {
+    if (renderer) {
+      renderer.applyUpdate({
+        dirty_rows: update.dirty_rows,
+        cursor_x: update.cursor_x,
+        cursor_y: update.cursor_y,
+        cursor_visible: update.cursor_visible,
+      });
+    }
+  };
+
+  try {
+    // Start streaming - this returns immediately, updates come via onmessage
+    await invoke('stream_terminal', { id: terminalId, output: streamChannel });
+    console.log('Terminal streaming started');
+  } catch (error) {
+    console.error('Failed to start terminal stream:', error);
+  }
+}
+
+// Handle window resize
+async function handleResize() {
+  if (terminalId === null || renderer === null) return;
+  
+  const { cols, rows } = calculateDimensions();
+  
+  try {
+    await invoke('resize_terminal', { id: terminalId, cols, rows });
+    renderer.resize(cols, rows);
+  } catch (error) {
+    console.error('Resize error:', error);
+  }
+}
+
+// Setup window controls
+function setupWindowControls() {
+  const appWindow = getCurrentWindow();
+  
+  document.querySelector('.titlebar-btn.close')?.addEventListener('click', () => {
+    appWindow.close();
+  });
+  
+  document.querySelector('.titlebar-btn.minimize')?.addEventListener('click', () => {
+    appWindow.minimize();
+  });
+  
+  document.querySelector('.titlebar-btn.maximize')?.addEventListener('click', async () => {
+    if (await appWindow.isMaximized()) {
+      appWindow.unmaximize();
+    } else {
+      appWindow.maximize();
+    }
+  });
+}
+
+// Main initialization
+document.addEventListener('DOMContentLoaded', async () => {
+  setupWindowControls();
+  await initTerminal();
+  
+  // Handle resize with debouncing
+  let resizeTimeout: number | null = null;
+  window.addEventListener('resize', () => {
+    if (resizeTimeout) clearTimeout(resizeTimeout);
+    resizeTimeout = window.setTimeout(handleResize, 100);
+  });
+});
+
+// Cleanup on unload
+window.addEventListener('beforeunload', async () => {
+  // Channel cleanup is automatic when the invoke returns or connection closes
+  streamChannel = null;
+
+  if (terminalId !== null) {
+    await invoke('close_terminal', { id: terminalId });
+  }
+});
+
+// Export types for other modules
+export type { Cell, CellStyle, Color, NamedColor, ScreenState, ScreenUpdate };
