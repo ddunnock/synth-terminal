@@ -5,7 +5,7 @@
 import { invoke, Channel } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { TerminalRenderer } from './renderer';
-import { setupKeyboardHandler } from './keyboard';
+import { setupKeyboardHandler, setBracketedPasteMode } from './keyboard';
 
 // Types matching Rust structs
 interface Cell {
@@ -52,12 +52,13 @@ interface ScreenUpdate {
   cursor_visible: boolean;
 }
 
-// TerminalOutput matches Rust TerminalOutput struct (same as ScreenUpdate)
+// TerminalOutput matches Rust TerminalOutput struct (same as ScreenUpdate + bracketed paste)
 interface TerminalOutput {
   dirty_rows: [number, Cell[]][];
   cursor_x: number;
   cursor_y: number;
   cursor_visible: boolean;
+  bracketed_paste_mode: boolean;
 }
 
 interface CreateTerminalResponse {
@@ -134,6 +135,8 @@ async function startTerminalStream() {
         cursor_visible: update.cursor_visible,
       });
     }
+    // Track bracketed paste mode state
+    setBracketedPasteMode(update.bracketed_paste_mode);
   };
 
   try {
