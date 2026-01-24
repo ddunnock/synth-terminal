@@ -111,6 +111,10 @@ pub struct Screen {
 
     // Per-buffer saved cursor state (for DECSC/DECRC within this buffer)
     saved_cursor: SavedCursorState,
+
+    // Scrolling region (DECSTBM)
+    scroll_top: usize,    // Top of scroll region (0-indexed)
+    scroll_bottom: usize, // Bottom of scroll region (0-indexed)
 }
 
 impl Screen {
@@ -131,6 +135,8 @@ impl Screen {
             max_scrollback: 10000,
             scroll_offset: 0,
             saved_cursor: SavedCursorState::default(),
+            scroll_top: 0,
+            scroll_bottom: rows.saturating_sub(1),
         }
     }
     
@@ -156,10 +162,14 @@ impl Screen {
         self.cols = cols;
         self.rows = rows;
         self.dirty_rows = vec![true; rows];
-        
+
         // Clamp cursor
         self.cursor_x = self.cursor_x.min(cols.saturating_sub(1));
         self.cursor_y = self.cursor_y.min(rows.saturating_sub(1));
+
+        // Reset scroll region to full screen
+        self.scroll_top = 0;
+        self.scroll_bottom = rows.saturating_sub(1);
     }
     
     /// Write a character at current cursor position
@@ -194,32 +204,89 @@ impl Screen {
     
     /// Move cursor down one line, scrolling if necessary
     pub fn line_feed(&mut self) {
-        if self.cursor_y + 1 >= self.rows {
+        if self.cursor_y >= self.scroll_bottom {
+            // At bottom of scroll region - scroll up
             self.scroll_up(1);
-        } else {
+        } else if self.cursor_y + 1 < self.rows {
             self.cursor_y += 1;
         }
     }
     
-    /// Scroll the screen up by n lines
+    /// Scroll up within the scroll region
     pub fn scroll_up(&mut self, n: usize) {
-        // Move top lines to scrollback
-        for i in 0..n.min(self.rows) {
-            if self.scrollback.len() >= self.max_scrollback {
-                self.scrollback.remove(0);
+        // Only scroll within the scroll region
+        for _ in 0..n {
+            // Move top line to scrollback (only if scroll region starts at 0)
+            if self.scroll_top == 0 {
+                if self.scrollback.len() >= self.max_scrollback {
+                    self.scrollback.remove(0);
+                }
+                self.scrollback.push(self.cells[self.scroll_top].clone());
             }
-            self.scrollback.push(self.cells[i].clone());
-        }
-        
-        // Shift lines up
-        for i in 0..self.rows {
-            if i + n < self.rows {
-                self.cells[i] = self.cells[i + n].clone();
-            } else {
-                self.cells[i] = vec![Cell::default(); self.cols];
+
+            // Shift lines up within region
+            for y in self.scroll_top..self.scroll_bottom {
+                self.cells[y] = self.cells[y + 1].clone();
+                self.dirty_rows[y] = true;
             }
-            self.dirty_rows[i] = true;
+
+            // Clear bottom line of region
+            self.cells[self.scroll_bottom] = vec![Cell::default(); self.cols];
+            self.dirty_rows[self.scroll_bottom] = true;
         }
+    }
+
+    /// Scroll down within the scroll region
+    pub fn scroll_down(&mut self, n: usize) {
+        for _ in 0..n {
+            // Shift lines down within region
+            for y in (self.scroll_top + 1..=self.scroll_bottom).rev() {
+                self.cells[y] = self.cells[y - 1].clone();
+                self.dirty_rows[y] = true;
+            }
+
+            // Clear top line of region
+            self.cells[self.scroll_top] = vec![Cell::default(); self.cols];
+            self.dirty_rows[self.scroll_top] = true;
+        }
+    }
+
+    /// Set scrolling region (DECSTBM)
+    /// top and bottom are 1-indexed (VT convention)
+    pub fn set_scroll_region(&mut self, top: usize, bottom: usize) {
+        // Convert from 1-indexed to 0-indexed
+        let top = top.saturating_sub(1);
+        let bottom = if bottom == 0 {
+            self.rows.saturating_sub(1)
+        } else {
+            bottom.saturating_sub(1).min(self.rows.saturating_sub(1))
+        };
+
+        // Validate: region must be at least 2 rows
+        if bottom > top && bottom < self.rows {
+            self.scroll_top = top;
+            self.scroll_bottom = bottom;
+        }
+
+        // DECSTBM side effect: move cursor to home position
+        self.cursor_x = 0;
+        self.cursor_y = 0;
+    }
+
+    /// Reset scroll region to full screen
+    pub fn reset_scroll_region(&mut self) {
+        self.scroll_top = 0;
+        self.scroll_bottom = self.rows.saturating_sub(1);
+    }
+
+    /// Get scroll region top (for terminal use)
+    pub fn scroll_top(&self) -> usize {
+        self.scroll_top
+    }
+
+    /// Get scroll region bottom (for terminal use)
+    pub fn scroll_bottom(&self) -> usize {
+        self.scroll_bottom
     }
     
     /// Backspace (move cursor left)
