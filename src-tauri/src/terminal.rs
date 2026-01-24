@@ -432,7 +432,21 @@ impl Perform for TerminalPerformer<'_> {
                 }
             }
             ('r', []) => {
-                // Set scrolling region - simplified implementation
+                // DECSTBM - Set Scrolling Region
+                // CSI Pt ; Pb r - set scroll region from row Pt to Pb (1-indexed)
+                let top = params.first().copied().unwrap_or(1).max(1) as usize;
+                let bottom = params.get(1).copied().unwrap_or(0) as usize; // 0 = last row
+                self.active_screen_mut().set_scroll_region(top, bottom);
+            }
+            ('S', []) => {
+                // SU - Scroll Up
+                let n = params.first().copied().unwrap_or(1).max(1) as usize;
+                self.active_screen_mut().scroll_up(n);
+            }
+            ('T', []) => {
+                // SD - Scroll Down
+                let n = params.first().copied().unwrap_or(1).max(1) as usize;
+                self.active_screen_mut().scroll_down(n);
             }
             _ => {
                 tracing::trace!("Unhandled CSI: {:?} {:?} {}", params, intermediates, action);
@@ -455,6 +469,24 @@ impl Perform for TerminalPerformer<'_> {
             (b'8', []) => {
                 // DECRC - Restore Cursor
                 self.restore_cursor();
+            }
+            (b'D', []) => {
+                // IND - Index (move down, scroll if at bottom of scroll region)
+                let screen = self.active_screen_mut();
+                if screen.cursor_position().1 >= screen.scroll_bottom() {
+                    screen.scroll_up(1);
+                } else {
+                    screen.cursor_down(1);
+                }
+            }
+            (b'M', []) => {
+                // RI - Reverse Index (move up, scroll if at top of scroll region)
+                let screen = self.active_screen_mut();
+                if screen.cursor_position().1 <= screen.scroll_top() {
+                    screen.scroll_down(1);
+                } else {
+                    screen.cursor_up(1);
+                }
             }
             _ => {}
         }
