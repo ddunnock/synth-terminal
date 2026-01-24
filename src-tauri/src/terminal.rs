@@ -21,6 +21,9 @@ pub struct Terminal {
 
     // State for building escape sequences
     intermediate: Vec<u8>,
+
+    // Bracketed paste mode (CSI ?2004h/l)
+    bracketed_paste_mode: bool,
 }
 
 impl Terminal {
@@ -33,6 +36,7 @@ impl Terminal {
             primary_cursor_state: SavedCursorState::default(),
             alternate_cursor_state: SavedCursorState::default(),
             intermediate: Vec::new(),
+            bracketed_paste_mode: false,
         }
     }
 
@@ -45,6 +49,7 @@ impl Terminal {
             using_alternate: &mut self.using_alternate,
             primary_cursor_state: &mut self.primary_cursor_state,
             alternate_cursor_state: &mut self.alternate_cursor_state,
+            bracketed_paste_mode: &mut self.bracketed_paste_mode,
         };
         self.parser.advance(&mut performer, bytes);
     }
@@ -82,6 +87,11 @@ impl Terminal {
         self.using_alternate
     }
 
+    /// Check if bracketed paste mode is enabled
+    pub fn is_bracketed_paste_enabled(&self) -> bool {
+        self.bracketed_paste_mode
+    }
+
     /// Resize terminal (resizes both screens)
     pub fn resize(&mut self, cols: usize, rows: usize) {
         self.primary_screen.resize(cols, rows);
@@ -97,6 +107,7 @@ struct TerminalPerformer<'a> {
     using_alternate: &'a mut bool,
     primary_cursor_state: &'a mut SavedCursorState,
     alternate_cursor_state: &'a mut SavedCursorState,
+    bracketed_paste_mode: &'a mut bool,
 }
 
 impl<'a> TerminalPerformer<'a> {
@@ -395,6 +406,10 @@ impl Perform for TerminalPerformer<'_> {
                             // Enable alternate screen buffer
                             self.enter_alternate_screen();
                         }
+                        2004 => {
+                            // Enable bracketed paste mode
+                            *self.bracketed_paste_mode = true;
+                        }
                         _ => {}
                     }
                 }
@@ -407,6 +422,10 @@ impl Perform for TerminalPerformer<'_> {
                         1049 => {
                             // Disable alternate screen buffer
                             self.leave_alternate_screen();
+                        }
+                        2004 => {
+                            // Disable bracketed paste mode
+                            *self.bracketed_paste_mode = false;
                         }
                         _ => {}
                     }
