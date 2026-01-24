@@ -24,6 +24,15 @@
 
 **Why First:** Foundation that everything else builds on. Must be solid before visual effects.
 
+**Plans:** 5 plans
+
+Plans:
+- [ ] 01-01-PLAN.md — Event-driven IPC (replace polling with Channel API)
+- [ ] 01-02-PLAN.md — Dual screen buffer + cursor save/restore
+- [ ] 01-03-PLAN.md — Scrolling regions (DECSTBM)
+- [ ] 01-04-PLAN.md — Bracketed paste mode
+- [ ] 01-05-PLAN.md — Verification checkpoint
+
 ### Requirements Covered
 - TERM-01: PTY spawns default shell
 - TERM-02: VT/ANSI parsing (vte)
@@ -268,4 +277,4 @@
 
 ---
 *Roadmap created: 2026-01-24*
-*Last updated: 2026-01-24 after initial creation*
+*Last updated: 2026-01-24 after Phase 1 planning*
