@@ -211,7 +211,7 @@ body {
 }
 
 /* -----------------------------------------------------------------------------
-   Terminal Container (xterm.js)
+   Terminal Container
    ----------------------------------------------------------------------------- */
 
 #terminal-container {
@@ -221,17 +221,27 @@ body {
   overflow: hidden;
 }
 
-/* xterm.js container styling */
-#terminal-container .xterm {
-  height: 100%;
+#terminal-canvas {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
 }
 
-#terminal-container .xterm-viewport {
-  background: transparent !important;
-}
-
-#terminal-container .xterm-screen {
-  background: transparent !important;
+/* This overlay is for DOM-based glow text rendering */
+#terminal-overlay {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  pointer-events: none;
+  font-family: var(--font-family);
+  font-size: var(--font-size);
+  line-height: var(--line-height);
+  white-space: pre;
+  overflow: hidden;
 }
 
 /* -----------------------------------------------------------------------------
@@ -243,8 +253,8 @@ body {
   text-align: center;
   vertical-align: top;
   overflow: visible;  /* Allow glow to extend beyond cell boundaries */
-  /* GPU acceleration hint */
-  contain: layout style;
+  /* Subtle dark stroke helps icons/emojis pop against busy backgrounds */
+  -webkit-text-stroke: 0.3px rgba(0, 0, 0, 0.4);
   /* Crisp text on Retina */
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "kern" 1;
@@ -254,32 +264,125 @@ body {
 .glow-keyword {
   color: #fff;
   text-shadow:
+    0 0 1px #fff,
     0 0 2px #fff,
-    0 0 6px var(--neon-pink);
+    0 0 4px #fff,
+    0 0 8px var(--neon-pink),
+    0 0 12px var(--glow-pink);
+  animation: pulsate-pink 2s ease-in-out infinite alternate;
 }
 
 /* Function glow - cyan */
 .glow-function {
   color: #fff;
   text-shadow:
+    0 0 1px #fff,
     0 0 2px #fff,
-    0 0 6px var(--neon-cyan);
+    0 0 4px #fff,
+    0 0 8px var(--neon-cyan),
+    0 0 12px var(--glow-cyan);
+  animation: pulsate-cyan 2s ease-in-out infinite alternate;
 }
 
-/* String glow - green */
+/* String glow - green (slightly reduced) */
 .glow-string {
   color: #fff;
   text-shadow:
+    0 0 1px #fff,
     0 0 2px #fff,
-    0 0 5px var(--neon-green);
+    0 0 3px #fff,
+    0 0 6px var(--neon-green),
+    0 0 10px var(--glow-green);
+  animation: pulsate-green 2s ease-in-out infinite alternate;
 }
 
 /* Number glow - yellow/orange */
 .glow-number {
   color: #fff;
   text-shadow:
+    0 0 1px #fff,
     0 0 2px #fff,
-    0 0 6px var(--neon-orange);
+    0 0 4px #fff,
+    0 0 8px var(--neon-orange),
+    0 0 12px var(--glow-orange);
+  animation: pulsate-orange 2s ease-in-out infinite alternate;
+}
+
+/* Subtle pulsate animations for neon flicker effect */
+@keyframes pulsate-pink {
+  0% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 6px var(--neon-pink),
+      0 0 10px var(--glow-pink);
+  }
+  100% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 3px #fff,
+      0 0 5px #fff,
+      0 0 10px var(--neon-pink),
+      0 0 15px var(--glow-pink);
+  }
+}
+
+@keyframes pulsate-cyan {
+  0% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 6px var(--neon-cyan),
+      0 0 10px var(--glow-cyan);
+  }
+  100% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 3px #fff,
+      0 0 5px #fff,
+      0 0 10px var(--neon-cyan),
+      0 0 15px var(--glow-cyan);
+  }
+}
+
+@keyframes pulsate-green {
+  0% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 5px var(--neon-green),
+      0 0 8px var(--glow-green);
+  }
+  100% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 4px #fff,
+      0 0 8px var(--neon-green),
+      0 0 12px var(--glow-green);
+  }
+}
+
+@keyframes pulsate-orange {
+  0% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 6px var(--neon-orange),
+      0 0 10px var(--glow-orange);
+  }
+  100% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 3px #fff,
+      0 0 5px #fff,
+      0 0 10px var(--neon-orange),
+      0 0 15px var(--glow-orange);
+  }
 }
 
 /* Comment (no glow, dimmed) */
@@ -292,16 +395,56 @@ body {
 .glow-prompt {
   color: #fff;
   text-shadow:
+    0 0 1px #fff,
     0 0 2px #fff,
-    0 0 6px var(--neon-purple);
+    0 0 4px #fff,
+    0 0 8px var(--neon-purple),
+    0 0 12px var(--glow-purple);
+  animation: pulsate-purple 2s ease-in-out infinite alternate;
 }
 
-/* Default/white text glow - subtle blue tint */
+@keyframes pulsate-purple {
+  0% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 6px var(--neon-purple),
+      0 0 10px var(--glow-purple);
+  }
+  100% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 3px #fff,
+      0 0 5px #fff,
+      0 0 10px var(--neon-purple),
+      0 0 15px var(--glow-purple);
+  }
+}
+
+/* Default/white text glow - subtle blue tint (more subdued) */
 .glow-default {
   color: var(--fg-primary);
   text-shadow:
     0 0 1px #fff,
-    0 0 3px var(--glow-white);
+    0 0 2px var(--neon-white),
+    0 0 5px var(--glow-white);
+  animation: pulsate-white 2s ease-in-out infinite alternate;
+}
+
+@keyframes pulsate-white {
+  0% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 2px var(--neon-white),
+      0 0 4px var(--glow-white);
+  }
+  100% {
+    text-shadow:
+      0 0 1px #fff,
+      0 0 3px var(--neon-white),
+      0 0 6px var(--glow-white);
+  }
 }
 
 /* Bold text gets slightly more glow */
@@ -315,7 +458,7 @@ body {
 .cell-bold.glow-string,
 .cell-bold.glow-prompt {
   text-shadow:
-    0 0 3px #fff,
+    0 0 4px currentColor,
     0 0 8px currentColor;
 }
 
@@ -333,8 +476,10 @@ body {
 .cursor {
   position: absolute;
   background: var(--neon-pink);
-  box-shadow: 0 0 4px var(--neon-pink);
-  animation: cursor-blink 1s step-end infinite;
+  box-shadow:
+    0 0 3px var(--neon-pink),
+    0 0 6px var(--glow-pink);
+  animation: cursor-blink 1s infinite;
 }
 
 @keyframes cursor-blink {
@@ -405,6 +550,12 @@ body {
 
 /* Respect reduced motion preferences */
 @media (prefers-reduced-motion: reduce) {
+  .glow-keyword,
+  .glow-function,
+  .glow-string,
+  .glow-number,
+  .glow-prompt,
+  .glow-default,
   .cursor,
   #app.crt-flicker {
     animation: none;

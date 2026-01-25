@@ -179,59 +179,6 @@ pub async fn close_terminal(state: State<'_, AppState>, id: u32) -> Result<(), T
     Ok(())
 }
 
-/// Raw terminal output for xterm.js (base64 encoded bytes)
-#[derive(Clone, Serialize)]
-pub struct RawTerminalOutput {
-    pub data: String, // base64 encoded
-}
-
-/// Stream raw PTY output for xterm.js (bypasses Rust terminal emulator)
-#[tauri::command]
-pub async fn stream_terminal_raw(
-    state: State<'_, AppState>,
-    id: u32,
-    output: Channel<RawTerminalOutput>,
-) -> Result<(), TerminalError> {
-    tracing::info!("stream_terminal_raw called for terminal {}", id);
-
-    // Get the PTY receiver
-    let receiver = {
-        let terminals = state.terminals.lock();
-        let instance = terminals.get(&id).ok_or(TerminalError {
-            message: "Terminal not found".to_string(),
-        })?;
-        instance.pty.output_receiver()
-    };
-
-    // Spawn a blocking task to stream raw PTY output
-    tokio::task::spawn_blocking(move || {
-        tracing::info!("stream_terminal_raw: background task started for {}", id);
-        use base64::Engine;
-        let encoder = base64::engine::general_purpose::STANDARD;
-
-        loop {
-            match receiver.recv() {
-                Ok(data) => {
-                    // Encode as base64 for safe JSON transport
-                    let encoded = encoder.encode(&data);
-                    let raw_output = RawTerminalOutput { data: encoded };
-
-                    if output.send(raw_output).is_err() {
-                        tracing::info!("Terminal {} raw stream disconnected", id);
-                        break;
-                    }
-                }
-                Err(_) => {
-                    tracing::info!("Terminal {} PTY closed", id);
-                    break;
-                }
-            }
-        }
-    });
-
-    Ok(())
-}
-
 /// Stream terminal output via Channel API (event-driven, no polling)
 #[tauri::command]
 pub async fn stream_terminal(
@@ -239,8 +186,6 @@ pub async fn stream_terminal(
     id: u32,
     output: Channel<TerminalOutput>,
 ) -> Result<(), TerminalError> {
-    tracing::info!("stream_terminal called for terminal {}", id);
-
     // Clone the shareable components from the terminal instance
     let (receiver, terminal) = {
         let terminals = state.terminals.lock();
@@ -252,24 +197,12 @@ pub async fn stream_terminal(
         (instance.pty.output_receiver(), Arc::clone(&instance.terminal))
     };
 
-    tracing::info!("stream_terminal: got receiver and terminal for {}", id);
-
-    // Spawn a blocking task to handle the crossbeam channel recv()
-    // Using spawn_blocking because crossbeam recv() is blocking
-    tokio::task::spawn_blocking(move || {
-        tracing::info!("stream_terminal: background task started for {}", id);
-        let mut update_count = 0u64;
-
+    // Spawn a background task to stream updates
+    tokio::spawn(async move {
         loop {
-            // Block until data is available from PTY
+            // Block until data is available from PTY (using recv_timeout for better shutdown)
             match receiver.recv() {
                 Ok(data) => {
-                    tracing::debug!(
-                        "stream_terminal {}: received {} bytes from PTY",
-                        id,
-                        data.len()
-                    );
-
                     // Process through terminal emulator
                     let update = {
                         let mut term = terminal.lock();
@@ -292,14 +225,6 @@ pub async fn stream_terminal(
 
                     // Only send if there are dirty rows
                     if !update.dirty_rows.is_empty() {
-                        update_count += 1;
-                        tracing::info!(
-                            "stream_terminal {}: sending update #{} with {} dirty rows",
-                            id,
-                            update_count,
-                            update.dirty_rows.len()
-                        );
-
                         if output.send(update).is_err() {
                             // Channel closed, frontend disconnected
                             tracing::info!("Terminal {} stream disconnected", id);
@@ -307,16 +232,14 @@ pub async fn stream_terminal(
                         }
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     // PTY closed
-                    tracing::info!("Terminal {} PTY closed: {:?}", id, e);
+                    tracing::info!("Terminal {} PTY closed", id);
                     break;
                 }
             }
         }
-        tracing::info!("stream_terminal: background task ended for {}", id);
     });
 
-    tracing::info!("stream_terminal: returning Ok for terminal {}", id);
     Ok(())
 }

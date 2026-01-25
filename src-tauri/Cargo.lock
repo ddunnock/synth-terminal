@@ -3420,7 +3420,6 @@ dependencies = [
 name = "synthwave-terminal"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "cocoa 0.24.1",
  "crossbeam-channel",
  "dirs",
