@@ -1,0 +1,72 @@
+name: RFC Proposal
+description: Propose a significant change requiring discussion
+title: "[RFC]: "
+labels: ["rfc", "discussion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        RFCs (Request for Comments) are for significant changes that need community discussion before implementation. Examples include major architectural changes, new core features, or breaking changes.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: A brief, one-paragraph summary of the proposal.
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: |
+        Why are we doing this? What problem does it solve? What use cases does it support?
+    validations:
+      required: true
+
+  - type: textarea
+    id: detailed-design
+    attributes:
+      label: Detailed Design
+      description: |
+        Explain the design in enough detail that someone familiar with the codebase could implement it. Include code examples if helpful.
+    validations:
+      required: true
+
+  - type: textarea
+    id: drawbacks
+    attributes:
+      label: Drawbacks
+      description: |
+        What are the potential downsides of this proposal? Why should we NOT do this?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: |
+        What other designs have been considered? What is the impact of not doing this?
+    validations:
+      required: true
+
+  - type: textarea
+    id: unresolved
+    attributes:
+      label: Unresolved Questions
+      description: |
+        What parts of the design are still TBD or under discussion?
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope
+      description: How significant is this change?
+      options:
+        - Major (architecture, breaking changes)
+        - Medium (new feature, significant refactor)
+        - Minor (enhancement to existing feature)
+    validations:
+      required: true

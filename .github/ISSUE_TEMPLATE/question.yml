@@ -1,0 +1,48 @@
+name: Question
+description: Ask a question about SYNTH Terminal
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have a question? We're happy to help! For general discussion, consider using [GitHub Discussions](https://github.com/dunnock/synth-terminal/discussions) instead.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your Question
+      description: What would you like to know?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Topic
+      description: What area is your question about?
+      options:
+        - Installation/Setup
+        - Configuration
+        - Usage
+        - Development/Contributing
+        - Building from source
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Any additional information that might help us answer your question.
+
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before Asking
+      options:
+        - label: I have searched existing issues and discussions
+          required: true
+        - label: I have read the README and available documentation
+          required: true

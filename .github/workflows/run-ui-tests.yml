@@ -1,0 +1,38 @@
+name: UI Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ui-tests:
+    # TODO: Implement Tauri MCP-based UI tests
+    # This workflow is a placeholder for future UI testing infrastructure.
+    #
+    # Planned approach:
+    # 1. Build the Tauri app in debug mode
+    # 2. Launch the app with MCP bridge enabled
+    # 3. Connect test runner via MCP to interact with the UI
+    # 4. Run UI test scenarios (terminal input/output, theming, etc.)
+    #
+    # For now, this job just validates the workflow runs.
+
+    name: UI Tests (Placeholder)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Placeholder
+        run: |
+          echo "UI tests not yet implemented"
+          echo "See: https://github.com/AugmentedMischief/tauri-mcp-server"
+          echo ""
+          echo "Future tests will cover:"
+          echo "  - Terminal input/output verification"
+          echo "  - Theme switching and styling"
+          echo "  - Window transparency effects"
+          echo "  - Keyboard shortcuts"
