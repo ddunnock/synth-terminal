@@ -227,6 +227,7 @@ body {
   left: 12px;
   right: 12px;
   bottom: 12px;
+  background: transparent;
   /* Glow animation is handled by JS render loop for per-character pulsation */
 }
 
