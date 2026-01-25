@@ -11,6 +11,7 @@ mod terminal;
 mod screen;
 mod commands;
 
+use tauri::Manager;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 pub use pty_manager::PtyManager;
@@ -28,7 +29,30 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_liquid_glass::init())
+        .plugin(tauri_plugin_mcp_bridge::init())
         .manage(commands::AppState::default())
+        .setup(|app| {
+            // Ensure window is properly configured for transparency
+            // The liquid-glass plugin expects these settings but doesn't set them
+            #[cfg(target_os = "macos")]
+            {
+                use cocoa::appkit::NSWindow;
+                use cocoa::base::id;
+
+                if let Some(window) = app.get_webview_window("main") {
+                    let ns_window = window.ns_window().unwrap() as id;
+                    unsafe {
+                        // Explicitly set window to non-opaque with clear background
+                        // This is required for liquid glass to show through
+                        ns_window.setOpaque_(cocoa::base::NO);
+                        ns_window.setBackgroundColor_(
+                            cocoa::appkit::NSColor::clearColor(cocoa::base::nil)
+                        );
+                    }
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::create_terminal,
             commands::write_to_terminal,

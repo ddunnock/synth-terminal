@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "clean:cargo": "cargo clean --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.9.1",
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2.9.6",
     "typescript": "^5.9.3",
-    "vite": "^7.3.1"
+    "vite": "^7.3.1",
+    "tauri-plugin-mcp": "file:../tauri-plugin-mcp"
   }
 }

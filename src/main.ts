@@ -188,14 +188,15 @@ function setupWindowControls(): void {
 
 // Main initialization
 document.addEventListener('DOMContentLoaded', async () => {
-  // Apply liquid glass effect (19% opacity dark tint, blur handled by system)
+  // Apply liquid glass effect (most transparent variant)
   // Note: macOS dims vibrancy when window loses focus - this is expected behavior
   try {
     await setLiquidGlassEffect({
       tintColor: '#1a112830', // Dark purple tint at 19% opacity
       cornerRadius: 10,
+      // Note: No variant = Regular (0), which may have less frost than Clear
     });
-    console.log('Liquid glass effect applied');
+    console.log('Liquid glass effect applied with default variant');
   } catch (error) {
     console.warn('Liquid glass not available:', error);
   }

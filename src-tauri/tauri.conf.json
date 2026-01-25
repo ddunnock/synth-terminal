@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "Synthwave Terminal",
+        "theme": "Dark",
         "width": 900,
         "height": 600,
         "minWidth": 400,
