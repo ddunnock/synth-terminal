@@ -1,179 +1,189 @@
 /**
- * Synthwave Terminal - Main Entry Point
+ * Synthwave Terminal - xterm.js Integration
  */
 
 import { invoke, Channel } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { TerminalRenderer } from './renderer';
-import { setupKeyboardHandler, setBracketedPasteMode } from './keyboard';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
+import '@xterm/xterm/css/xterm.css';
 
-// Types matching Rust structs
-interface Cell {
-  char: string;
-  style: CellStyle;
-}
-
-interface CellStyle {
-  fg: Color;
-  bg: Color;
-  bold: boolean;
-  italic: boolean;
-  underline: boolean;
-  strikethrough: boolean;
-  dim: boolean;
-  blink: boolean;
-  reverse: boolean;
-  hidden: boolean;
-}
-
-type Color = 
-  | { Named: NamedColor }
-  | { Indexed: number }
-  | { Rgb: [number, number, number] };
-
-type NamedColor = 
-  | 'Black' | 'Red' | 'Green' | 'Yellow' | 'Blue' | 'Magenta' | 'Cyan' | 'White'
-  | 'BrightBlack' | 'BrightRed' | 'BrightGreen' | 'BrightYellow' | 'BrightBlue' 
-  | 'BrightMagenta' | 'BrightCyan' | 'BrightWhite' | 'Foreground' | 'Background';
-
-interface ScreenState {
-  cols: number;
-  rows: number;
-  cells: Cell[][];
-  cursor_x: number;
-  cursor_y: number;
-  cursor_visible: boolean;
-}
-
-interface ScreenUpdate {
-  dirty_rows: [number, Cell[]][];
-  cursor_x: number;
-  cursor_y: number;
-  cursor_visible: boolean;
-}
-
-// TerminalOutput matches Rust TerminalOutput struct (same as ScreenUpdate + bracketed paste)
-interface TerminalOutput {
-  dirty_rows: [number, Cell[]][];
-  cursor_x: number;
-  cursor_y: number;
-  cursor_visible: boolean;
-  bracketed_paste_mode: boolean;
+// Raw terminal output from Rust (base64 encoded)
+interface RawTerminalOutput {
+  data: string; // base64 encoded bytes
 }
 
 interface CreateTerminalResponse {
   id: number;
-  initial_state: ScreenState;
+  initial_state: unknown; // We don't use this with xterm.js
 }
+
+// Synthwave color palette for xterm.js
+const SYNTHWAVE_THEME = {
+  background: 'transparent', // Let the glass effect show through
+  foreground: '#f0ebfa',
+  cursor: '#ff2975',
+  cursorAccent: '#261a3c',
+  selectionBackground: 'rgba(176, 38, 255, 0.4)',
+  selectionForeground: '#ffffff',
+
+  // ANSI colors
+  black: '#261a3c',
+  red: '#ff4678',
+  green: '#75ff87',
+  yellow: '#fff164',
+  blue: '#639bff',
+  magenta: '#ff6ec6',
+  cyan: '#00ffff',
+  white: '#f0ebfa',
+
+  // Bright ANSI colors
+  brightBlack: '#614d7a',
+  brightRed: '#ff6e96',
+  brightGreen: '#91ffa3',
+  brightYellow: '#fff896',
+  brightBlue: '#87b8ff',
+  brightMagenta: '#ff91d7',
+  brightCyan: '#66ffff',
+  brightWhite: '#ffffff',
+};
 
 // Global state
 let terminalId: number | null = null;
-let renderer: TerminalRenderer | null = null;
-let streamChannel: Channel<TerminalOutput> | null = null;
+let terminal: Terminal | null = null;
+let fitAddon: FitAddon | null = null;
+let streamChannel: Channel<RawTerminalOutput> | null = null;
 
-// Calculate terminal dimensions based on container size
-function calculateDimensions(): { cols: number; rows: number } {
-  const container = document.getElementById('terminal-container')!;
-  const rect = container.getBoundingClientRect();
-  
-  // Approximate character size (will be refined by renderer)
-  const charWidth = 8;
-  const charHeight = 16;
-  
-  const cols = Math.floor((rect.width - 24) / charWidth);
-  const rows = Math.floor((rect.height - 24) / charHeight);
-  
-  return { cols: Math.max(cols, 80), rows: Math.max(rows, 24) };
+// Debug logging
+function debugLog(...args: unknown[]) {
+  const msg = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
+  console.log('[synthwave]', msg);
 }
 
 // Initialize terminal
 async function initTerminal() {
-  const { cols, rows } = calculateDimensions();
-  
+  const container = document.getElementById('terminal-container');
+  if (!container) {
+    debugLog('Terminal container not found');
+    return;
+  }
+
+  // Create xterm.js terminal with synthwave theme
+  terminal = new Terminal({
+    theme: SYNTHWAVE_THEME,
+    fontFamily: '"Maple Mono NF", "MesloLGS NF", "Fira Code", monospace',
+    fontSize: 13,
+    lineHeight: 1.4,
+    cursorStyle: 'bar',
+    cursorBlink: true,
+    allowTransparency: true,
+    scrollback: 10000,
+  });
+
+  // Create fit addon for auto-sizing
+  fitAddon = new FitAddon();
+  terminal.loadAddon(fitAddon);
+
+  // Open terminal in container
+  terminal.open(container);
+
+  // Try to load WebGL addon for better performance
   try {
-    const response = await invoke<CreateTerminalResponse>('create_terminal', { cols, rows });
+    const webglAddon = new WebglAddon();
+    terminal.loadAddon(webglAddon);
+    debugLog('WebGL renderer loaded');
+  } catch (e) {
+    debugLog('WebGL not available, using canvas renderer');
+  }
+
+  // Fit terminal to container
+  fitAddon.fit();
+  const dims = { cols: terminal.cols, rows: terminal.rows };
+  debugLog('Terminal dimensions:', dims.cols, 'x', dims.rows);
+
+  try {
+    // Create PTY in Rust backend
+    const response = await invoke<CreateTerminalResponse>('create_terminal', {
+      cols: dims.cols,
+      rows: dims.rows,
+    });
     terminalId = response.id;
-    
-    // Initialize renderer
-    const canvas = document.getElementById('terminal-canvas') as HTMLCanvasElement;
-    const overlay = document.getElementById('terminal-overlay')!;
-    renderer = new TerminalRenderer(canvas, overlay, cols, rows);
-    
-    // Render initial state
-    renderer.renderFullScreen(response.initial_state);
-    
-    // Start streaming terminal updates via Channel API
-    startTerminalStream();
-    
-    // Setup keyboard input
-    setupKeyboardHandler(async (data: string) => {
+    debugLog('Terminal created with id:', terminalId);
+
+    // Start raw PTY streaming
+    await startRawStream();
+
+    // Handle keyboard input - send to PTY
+    terminal.onData((data: string) => {
       if (terminalId !== null) {
-        await invoke('write_to_terminal', { id: terminalId, data });
+        invoke('write_to_terminal', { id: terminalId, data });
       }
     });
-    
-    console.log('Terminal initialized:', terminalId);
+
+    // Handle binary data (for special keys)
+    terminal.onBinary((data: string) => {
+      if (terminalId !== null) {
+        invoke('write_to_terminal', { id: terminalId, data });
+      }
+    });
+
+    debugLog('Terminal fully initialized');
   } catch (error) {
-    console.error('Failed to create terminal:', error);
+    debugLog('Failed to create terminal:', error);
+    terminal.write(`\r\n\x1b[31mTerminal initialization failed: ${error}\x1b[0m\r\n`);
   }
 }
 
-// Start terminal output streaming via Channel API (event-driven, no polling)
-async function startTerminalStream() {
-  if (terminalId === null || renderer === null) return;
+// Start raw PTY output streaming
+async function startRawStream() {
+  if (terminalId === null || terminal === null) return;
 
-  // Create a Channel for receiving terminal updates
-  streamChannel = new Channel<TerminalOutput>();
+  streamChannel = new Channel<RawTerminalOutput>();
 
-  // Handle incoming terminal updates
-  streamChannel.onmessage = (update: TerminalOutput) => {
-    if (renderer) {
-      renderer.applyUpdate({
-        dirty_rows: update.dirty_rows,
-        cursor_x: update.cursor_x,
-        cursor_y: update.cursor_y,
-        cursor_visible: update.cursor_visible,
-      });
+  streamChannel.onmessage = (output: RawTerminalOutput) => {
+    if (terminal) {
+      // Decode base64 to bytes and write to xterm
+      const bytes = Uint8Array.from(atob(output.data), c => c.charCodeAt(0));
+      terminal.write(bytes);
     }
-    // Track bracketed paste mode state
-    setBracketedPasteMode(update.bracketed_paste_mode);
   };
 
   try {
-    // Start streaming - this returns immediately, updates come via onmessage
-    await invoke('stream_terminal', { id: terminalId, output: streamChannel });
-    console.log('Terminal streaming started');
+    await invoke('stream_terminal_raw', { id: terminalId, output: streamChannel });
+    debugLog('Raw stream started');
   } catch (error) {
-    console.error('Failed to start terminal stream:', error);
+    debugLog('Failed to start raw stream:', error);
   }
 }
 
 // Handle window resize
 async function handleResize() {
-  if (terminalId === null || renderer === null) return;
-  
-  const { cols, rows } = calculateDimensions();
-  
+  if (terminalId === null || terminal === null || fitAddon === null) return;
+
+  fitAddon.fit();
+  const dims = { cols: terminal.cols, rows: terminal.rows };
+
   try {
-    await invoke('resize_terminal', { id: terminalId, cols, rows });
-    renderer.resize(cols, rows);
+    await invoke('resize_terminal', { id: terminalId, cols: dims.cols, rows: dims.rows });
+    debugLog('Resized to:', dims.cols, 'x', dims.rows);
   } catch (error) {
-    console.error('Resize error:', error);
+    debugLog('Resize error:', error);
   }
 }
 
 // Setup window controls
 function setupWindowControls() {
   const appWindow = getCurrentWindow();
-  
+
   document.querySelector('.titlebar-btn.close')?.addEventListener('click', () => {
     appWindow.close();
   });
-  
+
   document.querySelector('.titlebar-btn.minimize')?.addEventListener('click', () => {
     appWindow.minimize();
   });
-  
+
   document.querySelector('.titlebar-btn.maximize')?.addEventListener('click', async () => {
     if (await appWindow.isMaximized()) {
       appWindow.unmaximize();
@@ -187,7 +197,7 @@ function setupWindowControls() {
 document.addEventListener('DOMContentLoaded', async () => {
   setupWindowControls();
   await initTerminal();
-  
+
   // Handle resize with debouncing
   let resizeTimeout: number | null = null;
   window.addEventListener('resize', () => {
@@ -198,13 +208,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 // Cleanup on unload
 window.addEventListener('beforeunload', async () => {
-  // Channel cleanup is automatic when the invoke returns or connection closes
   streamChannel = null;
-
   if (terminalId !== null) {
     await invoke('close_terminal', { id: terminalId });
   }
 });
-
-// Export types for other modules
-export type { Cell, CellStyle, Color, NamedColor, ScreenState, ScreenUpdate };
