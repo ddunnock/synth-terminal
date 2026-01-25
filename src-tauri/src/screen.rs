@@ -104,12 +104,13 @@ pub struct Screen {
     current_style: CellStyle,
     dirty_rows: Vec<bool>,
 
-    // Scrollback
+    // Scrollback buffer
     scrollback: Vec<Vec<Cell>>,
     max_scrollback: usize,
+    #[allow(dead_code)] // Reserved for scrollback viewport offset
     scroll_offset: usize,
 
-    // Per-buffer saved cursor state (for DECSC/DECRC within this buffer)
+    #[allow(dead_code)] // Reserved for per-screen cursor save/restore
     saved_cursor: SavedCursorState,
 
     // Scrolling region (DECSTBM)
@@ -119,18 +120,15 @@ pub struct Screen {
 
 impl Screen {
     pub fn new(cols: usize, rows: usize) -> Self {
-        let cells = vec![vec![Cell::default(); cols]; rows];
-        let dirty_rows = vec![true; rows]; // Initially all dirty
-
         Self {
             cols,
             rows,
-            cells,
+            cells: vec![vec![Cell::default(); cols]; rows],
             cursor_x: 0,
             cursor_y: 0,
             cursor_visible: true,
             current_style: CellStyle::default(),
-            dirty_rows,
+            dirty_rows: vec![true; rows],
             scrollback: Vec::new(),
             max_scrollback: 10000,
             scroll_offset: 0,
@@ -139,35 +137,28 @@ impl Screen {
             scroll_bottom: rows.saturating_sub(1),
         }
     }
-    
+
+    /// Create an empty row with default cells
+    fn empty_row(&self) -> Vec<Cell> {
+        vec![Cell::default(); self.cols]
+    }
+
     /// Resize the screen
     pub fn resize(&mut self, cols: usize, rows: usize) {
-        // Create new grid
         let mut new_cells = vec![vec![Cell::default(); cols]; rows];
-        
-        // Copy existing content
-        for (y, row) in self.cells.iter().enumerate() {
-            if y >= rows {
-                break;
-            }
-            for (x, cell) in row.iter().enumerate() {
-                if x >= cols {
-                    break;
-                }
-                new_cells[y][x] = cell.clone();
+
+        for (new_row, old_row) in new_cells.iter_mut().zip(self.cells.iter()) {
+            for (new_cell, old_cell) in new_row.iter_mut().zip(old_row.iter()) {
+                *new_cell = old_cell.clone();
             }
         }
-        
+
         self.cells = new_cells;
         self.cols = cols;
         self.rows = rows;
         self.dirty_rows = vec![true; rows];
-
-        // Clamp cursor
         self.cursor_x = self.cursor_x.min(cols.saturating_sub(1));
         self.cursor_y = self.cursor_y.min(rows.saturating_sub(1));
-
-        // Reset scroll region to full screen
         self.scroll_top = 0;
         self.scroll_bottom = rows.saturating_sub(1);
     }
@@ -214,9 +205,8 @@ impl Screen {
     
     /// Scroll up within the scroll region
     pub fn scroll_up(&mut self, n: usize) {
-        // Only scroll within the scroll region
         for _ in 0..n {
-            // Move top line to scrollback (only if scroll region starts at 0)
+            // Save top line to scrollback if scroll region starts at top
             if self.scroll_top == 0 {
                 if self.scrollback.len() >= self.max_scrollback {
                     self.scrollback.remove(0);
@@ -230,8 +220,7 @@ impl Screen {
                 self.dirty_rows[y] = true;
             }
 
-            // Clear bottom line of region
-            self.cells[self.scroll_bottom] = vec![Cell::default(); self.cols];
+            self.cells[self.scroll_bottom] = self.empty_row();
             self.dirty_rows[self.scroll_bottom] = true;
         }
     }
@@ -239,14 +228,12 @@ impl Screen {
     /// Scroll down within the scroll region
     pub fn scroll_down(&mut self, n: usize) {
         for _ in 0..n {
-            // Shift lines down within region
             for y in (self.scroll_top + 1..=self.scroll_bottom).rev() {
                 self.cells[y] = self.cells[y - 1].clone();
                 self.dirty_rows[y] = true;
             }
 
-            // Clear top line of region
-            self.cells[self.scroll_top] = vec![Cell::default(); self.cols];
+            self.cells[self.scroll_top] = self.empty_row();
             self.dirty_rows[self.scroll_top] = true;
         }
     }
@@ -349,34 +336,33 @@ impl Screen {
     
     /// Erase entire line
     pub fn erase_line(&mut self) {
-        self.cells[self.cursor_y] = vec![Cell::default(); self.cols];
+        self.cells[self.cursor_y] = self.empty_row();
         self.dirty_rows[self.cursor_y] = true;
     }
-    
+
+    /// Clear a range of rows
+    fn clear_rows(&mut self, range: std::ops::Range<usize>) {
+        for y in range {
+            self.cells[y] = self.empty_row();
+            self.dirty_rows[y] = true;
+        }
+    }
+
     /// Erase from cursor to end of screen
     pub fn erase_to_eos(&mut self) {
         self.erase_to_eol();
-        for y in (self.cursor_y + 1)..self.rows {
-            self.cells[y] = vec![Cell::default(); self.cols];
-            self.dirty_rows[y] = true;
-        }
+        self.clear_rows(self.cursor_y + 1..self.rows);
     }
-    
+
     /// Erase from beginning of screen to cursor
     pub fn erase_to_bos(&mut self) {
         self.erase_to_bol();
-        for y in 0..self.cursor_y {
-            self.cells[y] = vec![Cell::default(); self.cols];
-            self.dirty_rows[y] = true;
-        }
+        self.clear_rows(0..self.cursor_y);
     }
-    
+
     /// Erase entire screen
     pub fn erase_screen(&mut self) {
-        for y in 0..self.rows {
-            self.cells[y] = vec![Cell::default(); self.cols];
-            self.dirty_rows[y] = true;
-        }
+        self.clear_rows(0..self.rows);
     }
     
     /// Set the current text style
@@ -404,16 +390,38 @@ impl Screen {
     
     /// Get dirty rows and clear dirty flags
     pub fn take_dirty_rows(&mut self) -> Vec<(usize, Vec<Cell>)> {
-        let mut result = Vec::new();
-        
-        for (y, dirty) in self.dirty_rows.iter_mut().enumerate() {
-            if *dirty {
-                result.push((y, self.cells[y].clone()));
-                *dirty = false;
-            }
+        self.dirty_rows
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(y, dirty)| {
+                if *dirty {
+                    *dirty = false;
+                    Some((y, self.cells[y].clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Get scrollback length
+    pub fn scrollback_len(&self) -> usize {
+        self.scrollback.len()
+    }
+
+    /// Get all scrollback lines (for initial load)
+    pub fn get_scrollback(&self) -> Vec<Vec<Cell>> {
+        self.scrollback.clone()
+    }
+
+    /// Take new scrollback lines that were added since last call
+    /// Returns lines that scrolled off the top since last take
+    pub fn take_new_scrollback(&mut self, last_known_len: usize) -> Vec<Vec<Cell>> {
+        if self.scrollback.len() > last_known_len {
+            self.scrollback[last_known_len..].to_vec()
+        } else {
+            Vec::new()
         }
-        
-        result
     }
     
     /// Get full screen state (for initial render)
@@ -456,19 +464,14 @@ impl Screen {
 
     /// Clear entire screen and reset cursor to top-left (for alternate buffer entry)
     pub fn clear(&mut self) {
-        for y in 0..self.rows {
-            self.cells[y] = vec![Cell::default(); self.cols];
-            self.dirty_rows[y] = true;
-        }
+        self.clear_rows(0..self.rows);
         self.cursor_x = 0;
         self.cursor_y = 0;
     }
 
     /// Mark all rows as dirty (force full redraw)
     pub fn mark_all_dirty(&mut self) {
-        for dirty in &mut self.dirty_rows {
-            *dirty = true;
-        }
+        self.dirty_rows.fill(true);
     }
 }
 

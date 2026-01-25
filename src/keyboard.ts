@@ -21,11 +21,13 @@ export function setupKeyboardHandler(onInput: InputCallback) {
   document.addEventListener('click', () => {
     document.body.focus();
   });
-  
+
   // Make body focusable
   document.body.tabIndex = 0;
   document.body.focus();
-  
+
+  // NOTE: Mouse wheel scrolling is handled by TerminalRenderer for viewport scrolling
+
   document.addEventListener('keydown', async (event) => {
     // Prevent default for most keys (except system shortcuts)
     if (!event.metaKey || event.key === 'v') {
@@ -59,13 +61,8 @@ export function setupKeyboardHandler(onInput: InputCallback) {
 function translateKeyEvent(event: KeyboardEvent): string | null {
   const { key, ctrlKey, altKey, shiftKey, metaKey } = event;
   
-  // Meta key combinations (Cmd on macOS) - let system handle most
+  // Meta key combinations (Cmd on macOS) - let system handle
   if (metaKey) {
-    // Allow Cmd+V for paste (handled separately)
-    if (key === 'v') return null;
-    // Allow Cmd+C for copy
-    if (key === 'c') return null;
-    // Allow other Cmd shortcuts to pass through
     return null;
   }
   

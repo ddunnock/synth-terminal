@@ -18,13 +18,6 @@ pub struct PtyManager {
 }
 
 impl PtyManager {
-    /// Get a clone of the output receiver for streaming
-    pub fn output_receiver(&self) -> Receiver<Vec<u8>> {
-        self.output_rx.clone()
-    }
-}
-
-impl PtyManager {
     /// Create a new PTY with the default shell
     pub fn new(cols: u16, rows: u16) -> Result<Self, PtyError> {
         let pty_system = native_pty_system();
@@ -122,6 +115,11 @@ impl PtyManager {
             pixel_width: 0,
             pixel_height: 0,
         }).map_err(|e| PtyError::ResizeFailed(e.to_string()))
+    }
+
+    /// Get a clone of the output receiver for streaming
+    pub fn output_receiver(&self) -> Receiver<Vec<u8>> {
+        self.output_rx.clone()
     }
 }
 

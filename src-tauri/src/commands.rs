@@ -11,18 +11,10 @@ use tauri::ipc::Channel;
 use tauri::State;
 
 /// Global state holding all terminal instances
+#[derive(Default)]
 pub struct AppState {
     terminals: Mutex<HashMap<u32, TerminalInstance>>,
     next_id: Mutex<u32>,
-}
-
-impl Default for AppState {
-    fn default() -> Self {
-        Self {
-            terminals: Mutex::new(HashMap::new()),
-            next_id: Mutex::new(1),
-        }
-    }
 }
 
 /// A single terminal instance (PTY + emulator)
@@ -31,7 +23,7 @@ struct TerminalInstance {
     terminal: Arc<Mutex<Terminal>>,
 }
 
-/// Terminal output for Channel streaming (matches ScreenUpdate format)
+/// Terminal output for Channel streaming (extends ScreenUpdate with scrollback)
 #[derive(Clone, Serialize)]
 pub struct TerminalOutput {
     pub dirty_rows: Vec<(usize, Vec<Cell>)>,
@@ -39,6 +31,8 @@ pub struct TerminalOutput {
     pub cursor_y: usize,
     pub cursor_visible: bool,
     pub bracketed_paste_mode: bool,
+    pub new_scrollback: Vec<Vec<Cell>>,
+    pub scrollback_len: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -50,6 +44,14 @@ pub struct CreateTerminalResponse {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TerminalError {
     pub message: String,
+}
+
+impl TerminalError {
+    fn not_found() -> Self {
+        Self {
+            message: "Terminal not found".to_string(),
+        }
+    }
 }
 
 impl From<crate::pty_manager::PtyError> for TerminalError {
@@ -69,21 +71,22 @@ pub async fn create_terminal(
 ) -> Result<CreateTerminalResponse, TerminalError> {
     let pty = PtyManager::new(cols, rows)?;
     let terminal = Terminal::new(cols as usize, rows as usize);
+    let initial_state = terminal.screen().get_full_state();
 
     let id = {
         let mut next_id = state.next_id.lock();
-        let id = *next_id;
+        let current = *next_id;
         *next_id += 1;
-        id
+        current
     };
 
-    let initial_state = terminal.screen().get_full_state();
-
-    let instance = TerminalInstance {
-        pty,
-        terminal: Arc::new(Mutex::new(terminal)),
-    };
-    state.terminals.lock().insert(id, instance);
+    state.terminals.lock().insert(
+        id,
+        TerminalInstance {
+            pty,
+            terminal: Arc::new(Mutex::new(terminal)),
+        },
+    );
 
     Ok(CreateTerminalResponse { id, initial_state })
 }
@@ -96,15 +99,12 @@ pub async fn write_to_terminal(
     data: String,
 ) -> Result<(), TerminalError> {
     let terminals = state.terminals.lock();
-    let instance = terminals.get(&id).ok_or(TerminalError {
-        message: "Terminal not found".to_string(),
-    })?;
+    let instance = terminals.get(&id).ok_or_else(TerminalError::not_found)?;
 
-    instance.pty.write(data.as_bytes()).map_err(|e| TerminalError {
-        message: e.to_string(),
-    })?;
-
-    Ok(())
+    instance
+        .pty
+        .write(data.as_bytes())
+        .map_err(TerminalError::from)
 }
 
 /// Resize terminal
@@ -115,13 +115,14 @@ pub async fn resize_terminal(
     cols: u16,
     rows: u16,
 ) -> Result<(), TerminalError> {
-    let mut terminals = state.terminals.lock();
-    let instance = terminals.get_mut(&id).ok_or(TerminalError {
-        message: "Terminal not found".to_string(),
-    })?;
+    let terminals = state.terminals.lock();
+    let instance = terminals.get(&id).ok_or_else(TerminalError::not_found)?;
 
     instance.pty.resize(cols, rows)?;
-    instance.terminal.lock().resize(cols as usize, rows as usize);
+    instance
+        .terminal
+        .lock()
+        .resize(cols as usize, rows as usize);
 
     Ok(())
 }
@@ -132,43 +133,30 @@ pub async fn get_screen_update(
     state: State<'_, AppState>,
     id: u32,
 ) -> Result<Option<ScreenUpdate>, TerminalError> {
-    let mut terminals = state.terminals.lock();
-    let instance = terminals.get_mut(&id).ok_or(TerminalError {
-        message: "Terminal not found".to_string(),
-    })?;
+    let terminals = state.terminals.lock();
+    let instance = terminals.get(&id).ok_or_else(TerminalError::not_found)?;
 
-    // Read any available output from PTY
+    // Read and process any available output from PTY
     let output = instance.pty.recv_all();
+    let mut term = instance.terminal.lock();
 
-    if output.is_empty() {
-        // No new data, but still return cursor position
-        let (cursor_x, cursor_y) = instance.terminal.lock().screen().cursor_position();
-        let dirty_rows = instance.terminal.lock().screen_mut().take_dirty_rows();
-
-        if dirty_rows.is_empty() {
-            return Ok(None);
-        }
-
-        return Ok(Some(ScreenUpdate {
-            dirty_rows,
-            cursor_x,
-            cursor_y,
-            cursor_visible: instance.terminal.lock().screen().is_cursor_visible(),
-        }));
+    if !output.is_empty() {
+        term.process(&output);
     }
 
-    // Process output through terminal emulator
-    instance.terminal.lock().process(&output);
+    let dirty_rows = term.screen_mut().take_dirty_rows();
+    if dirty_rows.is_empty() {
+        return Ok(None);
+    }
 
-    // Get dirty rows
-    let dirty_rows = instance.terminal.lock().screen_mut().take_dirty_rows();
-    let (cursor_x, cursor_y) = instance.terminal.lock().screen().cursor_position();
+    let (cursor_x, cursor_y) = term.screen().cursor_position();
+    let cursor_visible = term.screen().is_cursor_visible();
 
     Ok(Some(ScreenUpdate {
         dirty_rows,
         cursor_x,
         cursor_y,
-        cursor_visible: instance.terminal.lock().screen().is_cursor_visible(),
+        cursor_visible,
     }))
 }
 
@@ -186,59 +174,47 @@ pub async fn stream_terminal(
     id: u32,
     output: Channel<TerminalOutput>,
 ) -> Result<(), TerminalError> {
-    // Clone the shareable components from the terminal instance
     let (receiver, terminal) = {
         let terminals = state.terminals.lock();
-        let instance = terminals.get(&id).ok_or(TerminalError {
-            message: "Terminal not found".to_string(),
-        })?;
-        // Clone the receiver (crossbeam Receiver is Clone)
-        // Clone the Arc<Mutex<Terminal>>
+        let instance = terminals.get(&id).ok_or_else(TerminalError::not_found)?;
         (instance.pty.output_receiver(), Arc::clone(&instance.terminal))
     };
 
-    // Spawn a background task to stream updates
     tokio::spawn(async move {
-        loop {
-            // Block until data is available from PTY (using recv_timeout for better shutdown)
-            match receiver.recv() {
-                Ok(data) => {
-                    // Process through terminal emulator
-                    let update = {
-                        let mut term = terminal.lock();
-                        term.process(&data);
+        let mut last_scrollback_len: usize = 0;
 
-                        // Get dirty rows and cursor state
-                        let dirty_rows = term.screen_mut().take_dirty_rows();
-                        let (cursor_x, cursor_y) = term.screen().cursor_position();
-                        let cursor_visible = term.screen().is_cursor_visible();
-                        let bracketed_paste_mode = term.is_bracketed_paste_enabled();
+        while let Ok(data) = receiver.recv() {
+            let update = {
+                let mut term = terminal.lock();
+                term.process(&data);
 
-                        TerminalOutput {
-                            dirty_rows,
-                            cursor_x,
-                            cursor_y,
-                            cursor_visible,
-                            bracketed_paste_mode,
-                        }
-                    };
+                let dirty_rows = term.screen_mut().take_dirty_rows();
+                let (cursor_x, cursor_y) = term.screen().cursor_position();
+                let cursor_visible = term.screen().is_cursor_visible();
+                let bracketed_paste_mode = term.is_bracketed_paste_enabled();
+                let new_scrollback = term.screen_mut().take_new_scrollback(last_scrollback_len);
+                let scrollback_len = term.screen().scrollback_len();
+                last_scrollback_len = scrollback_len;
 
-                    // Only send if there are dirty rows
-                    if !update.dirty_rows.is_empty() {
-                        if output.send(update).is_err() {
-                            // Channel closed, frontend disconnected
-                            tracing::info!("Terminal {} stream disconnected", id);
-                            break;
-                        }
-                    }
+                TerminalOutput {
+                    dirty_rows,
+                    cursor_x,
+                    cursor_y,
+                    cursor_visible,
+                    bracketed_paste_mode,
+                    new_scrollback,
+                    scrollback_len,
                 }
-                Err(_) => {
-                    // PTY closed
-                    tracing::info!("Terminal {} PTY closed", id);
-                    break;
-                }
+            };
+
+            let has_updates = !update.dirty_rows.is_empty() || !update.new_scrollback.is_empty();
+            if has_updates && output.send(update).is_err() {
+                tracing::info!("Terminal {} stream disconnected", id);
+                break;
             }
         }
+
+        tracing::info!("Terminal {} PTY closed", id);
     });
 
     Ok(())

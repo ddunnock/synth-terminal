@@ -43,7 +43,6 @@ const GLOW_COLORS: Record<string, string> = {
   white: '#a8c8ff', // Subtle blue tint for white
 };
 
-
 function getIndexedColor(index: number): string {
   if (index < 16) {
     const names: NamedColor[] = [
@@ -135,10 +134,16 @@ export class TerminalRenderer {
   private cursorElement: HTMLElement | null = null;
   private dpr: number;
   private font: string;
+  private padding: number = 20; // Internal padding for glow overflow
   private glowPhase: number = 0;
   private flickerOff: boolean = false;
   private animationId: number | null = null;
   private lastRenderTime: number = 0;
+
+  // Scrollback and viewport state
+  private scrollback: Cell[][] = [];
+  private maxScrollback: number = 10000;
+  private scrollOffset: number = 0; // 0 = at bottom (live view), >0 = scrolled up
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, cols: number, rows: number) {
     this.canvas = canvas;
@@ -163,8 +168,25 @@ export class TerminalRenderer {
     // Create cursor element (DOM for blinking animation)
     this.createCursor();
 
+    // Setup scroll event handling
+    this.setupScrollHandler();
+
     // Start glow pulsation animation loop
     this.startGlowAnimation();
+  }
+
+  private setupScrollHandler() {
+    this.canvas.parentElement?.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+
+        // Calculate lines to scroll (roughly 3 lines per wheel tick)
+        const lines = Math.sign(event.deltaY) * -3;
+        this.scroll(lines);
+      },
+      { passive: false }
+    );
   }
 
   private startGlowAnimation() {
@@ -175,12 +197,11 @@ export class TerminalRenderer {
       // Flicker effect - completely cut glow at pseudo-random points
       // Uses a 4 second cycle with specific off-points to feel random but infrequent
       const flickerPhase = (timestamp % 4000) / 4000; // 0-1 over 4 seconds
-      // Flicker off at ~18%, ~22%, ~65% of cycle (brief moments)
-      const flickerWidth = 0.008; // How long the flicker-off lasts (~32ms)
-      this.flickerOff =
-        (flickerPhase > 0.18 && flickerPhase < 0.18 + flickerWidth) ||
-        (flickerPhase > 0.22 && flickerPhase < 0.22 + flickerWidth) ||
-        (flickerPhase > 0.65 && flickerPhase < 0.65 + flickerWidth);
+      // Flicker off at ~18%, ~22%, ~65% of cycle (brief ~32ms moments)
+      const flickerWidth = 0.008;
+      this.flickerOff = [0.18, 0.22, 0.65].some(
+        (point) => flickerPhase > point && flickerPhase < point + flickerWidth
+      );
 
       // Only re-render if enough time has passed (throttle to ~60fps for smooth flicker)
       if (timestamp - this.lastRenderTime > 16) {
@@ -266,12 +287,14 @@ export class TerminalRenderer {
   private updateCursor() {
     if (!this.cursorElement) return;
 
-    const left = this.cursorX * this.charWidth;
-    const top = this.cursorY * this.charHeight;
+    const left = this.cursorX * this.charWidth + this.padding;
+    const top = this.cursorY * this.charHeight + this.padding;
 
     this.cursorElement.style.left = `${left}px`;
     this.cursorElement.style.top = `${top}px`;
-    this.cursorElement.style.display = this.cursorVisible ? 'block' : 'none';
+    // Hide cursor when scrolled up into history
+    const showCursor = this.cursorVisible && this.scrollOffset === 0;
+    this.cursorElement.style.display = showCursor ? 'block' : 'none';
   }
 
   /**
@@ -290,11 +313,10 @@ export class TerminalRenderer {
   ) {
     const ctx = this.ctx;
 
-    // Build font string
-    let fontStyle = '';
-    if (italic) fontStyle += 'italic ';
-    if (bold) fontStyle += 'bold ';
-    ctx.font = fontStyle + this.font;
+    // Build font string with explicit weight
+    const style = italic ? 'italic' : 'normal';
+    const weight = bold ? 'bold' : '300';
+    ctx.font = `${style} ${weight} ${this.font}`;
 
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
@@ -309,22 +331,23 @@ export class TerminalRenderer {
     }
 
     // Calculate pulsating glow intensity
-    const pulse = Math.sin(this.glowPhase * Math.PI); // 0 -> 1 -> 0
+    // Full sine wave oscillates -1 → 0 → 1 → 0 → -1, spending equal time at all levels
+    const pulse = Math.sin(this.glowPhase * 2 * Math.PI); // -1 to 1, centered at 0
 
-    // 1. Far outer colored glow (spreads wide)
+    // 1. Far outer colored glow (spreads wide) - base 10, range ±4 (6-14)
     ctx.fillStyle = glowColor;
     ctx.shadowColor = glowColor;
-    ctx.shadowBlur = 15 + pulse * 10;
+    ctx.shadowBlur = 10 + pulse * 4;
     ctx.fillText(text, x, y);
 
-    // 2. Mid colored glow
-    ctx.shadowBlur = 8 + pulse * 5;
+    // 2. Mid colored glow - base 5, range ±2 (3-7)
+    ctx.shadowBlur = 5 + pulse * 2;
     ctx.fillText(text, x, y);
 
-    // 3. Inner white glow (hot center)
+    // 3. Inner white glow (hot center) - base 2, range ±1 (1-3)
     ctx.fillStyle = '#ffffff';
     ctx.shadowColor = '#ffffff';
-    ctx.shadowBlur = 4 + pulse * 2;
+    ctx.shadowBlur = 2 + pulse * 1;
     ctx.fillText(text, x, y);
 
     // 4. Crisp text on top (no blur)
@@ -365,20 +388,80 @@ export class TerminalRenderer {
     this.render();
   }
 
+  /**
+   * Add new scrollback lines (called when lines scroll off the top)
+   */
+  addScrollback(lines: Cell[][]) {
+    this.scrollback.push(...lines);
+
+    // Trim to max scrollback
+    if (this.scrollback.length > this.maxScrollback) {
+      const excess = this.scrollback.length - this.maxScrollback;
+      this.scrollback.splice(0, excess);
+      // Adjust scroll offset if we trimmed lines we were viewing
+      this.scrollOffset = Math.max(0, this.scrollOffset - excess);
+    }
+  }
+
+  /**
+   * Scroll the viewport by a number of lines (positive = up into history)
+   */
+  scroll(lines: number) {
+    const maxScroll = this.scrollback.length;
+    this.scrollOffset = Math.max(0, Math.min(maxScroll, this.scrollOffset + lines));
+    this.render();
+  }
+
+  /**
+   * Check if viewport is scrolled (not at live position)
+   */
+  isScrolled(): boolean {
+    return this.scrollOffset > 0;
+  }
+
+  /**
+   * Scroll to bottom (return to live view)
+   */
+  scrollToBottom() {
+    this.scrollOffset = 0;
+    this.render();
+  }
+
+  /**
+   * Get the row of cells to display at a given viewport position.
+   * Handles both live view (scrollOffset=0) and scrolled history.
+   */
+  private getRowAtViewportPosition(screenY: number): Cell[] | undefined {
+    if (this.scrollOffset === 0) {
+      return this.cells[screenY];
+    }
+
+    const totalHistory = this.scrollback.length;
+    const virtualRow = screenY + (totalHistory - this.scrollOffset);
+
+    if (virtualRow < totalHistory) {
+      return this.scrollback[virtualRow];
+    }
+
+    return this.cells[virtualRow - totalHistory];
+  }
+
   private render() {
     const ctx = this.ctx;
 
     // Clear canvas
     ctx.clearRect(0, 0, this.canvas.width / this.dpr, this.canvas.height / this.dpr);
 
-    // Render each cell
-    for (let y = 0; y < this.rows && y < this.cells.length; y++) {
-      const row = this.cells[y];
-      const yPos = y * this.charHeight;
+    // Render each visible row
+    // scrollOffset = 0 means live view, scrollOffset > 0 means scrolled into history
+    for (let screenY = 0; screenY < this.rows; screenY++) {
+      const yPos = screenY * this.charHeight + this.padding;
+      const row = this.getRowAtViewportPosition(screenY);
+      if (!row) continue;
 
       for (let x = 0; x < this.cols && x < row.length; x++) {
         const cell = row[x];
-        const xPos = x * this.charWidth;
+        const xPos = x * this.charWidth + this.padding;
 
         if (cell.style.hidden || cell.char === ' ') {
           continue;
@@ -437,7 +520,7 @@ export class TerminalRenderer {
       }
     }
 
-    // Update cursor position
+    // Update cursor position (only show if in live view)
     this.updateCursor();
   }
 

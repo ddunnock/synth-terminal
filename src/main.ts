@@ -54,13 +54,15 @@ interface ScreenUpdate {
   cursor_visible: boolean;
 }
 
-// TerminalOutput matches Rust TerminalOutput struct (same as ScreenUpdate + bracketed paste)
+// TerminalOutput matches Rust TerminalOutput struct (same as ScreenUpdate + scrollback)
 interface TerminalOutput {
   dirty_rows: [number, Cell[]][];
   cursor_x: number;
   cursor_y: number;
   cursor_visible: boolean;
   bracketed_paste_mode: boolean;
+  new_scrollback: Cell[][];
+  scrollback_len: number;
 }
 
 interface CreateTerminalResponse {
@@ -73,23 +75,23 @@ let terminalId: number | null = null;
 let renderer: TerminalRenderer | null = null;
 let streamChannel: Channel<TerminalOutput> | null = null;
 
-// Calculate terminal dimensions based on container size
+// Terminal dimension constants (must match renderer)
+const CHAR_WIDTH = 8; // 13px font = ~8px wide
+const CHAR_HEIGHT = 18; // 18px line height
+const CONTAINER_PADDING = 24;
+const GLOW_PADDING = 40; // 20px each side
+
 function calculateDimensions(): { cols: number; rows: number } {
   const container = document.getElementById('terminal-container')!;
   const rect = container.getBoundingClientRect();
-  
-  // Approximate character size (will be refined by renderer)
-  const charWidth = 8;
-  const charHeight = 16;
-  
-  const cols = Math.floor((rect.width - 24) / charWidth);
-  const rows = Math.floor((rect.height - 24) / charHeight);
-  
+
+  const cols = Math.floor((rect.width - CONTAINER_PADDING - GLOW_PADDING) / CHAR_WIDTH);
+  const rows = Math.floor((rect.height - CONTAINER_PADDING - GLOW_PADDING) / CHAR_HEIGHT);
+
   return { cols: Math.max(cols, 80), rows: Math.max(rows, 24) };
 }
 
-// Initialize terminal
-async function initTerminal() {
+async function initTerminal(): Promise<void> {
   const { cols, rows } = calculateDimensions();
   
   try {
@@ -120,29 +122,30 @@ async function initTerminal() {
   }
 }
 
-// Start terminal output streaming via Channel API (event-driven, no polling)
-async function startTerminalStream() {
+function handleTerminalUpdate(update: TerminalOutput): void {
+  if (!renderer) return;
+
+  if (update.new_scrollback.length > 0) {
+    renderer.addScrollback(update.new_scrollback);
+  }
+
+  renderer.applyUpdate({
+    dirty_rows: update.dirty_rows,
+    cursor_x: update.cursor_x,
+    cursor_y: update.cursor_y,
+    cursor_visible: update.cursor_visible,
+  });
+
+  setBracketedPasteMode(update.bracketed_paste_mode);
+}
+
+async function startTerminalStream(): Promise<void> {
   if (terminalId === null || renderer === null) return;
 
-  // Create a Channel for receiving terminal updates
   streamChannel = new Channel<TerminalOutput>();
-
-  // Handle incoming terminal updates
-  streamChannel.onmessage = (update: TerminalOutput) => {
-    if (renderer) {
-      renderer.applyUpdate({
-        dirty_rows: update.dirty_rows,
-        cursor_x: update.cursor_x,
-        cursor_y: update.cursor_y,
-        cursor_visible: update.cursor_visible,
-      });
-    }
-    // Track bracketed paste mode state
-    setBracketedPasteMode(update.bracketed_paste_mode);
-  };
+  streamChannel.onmessage = handleTerminalUpdate;
 
   try {
-    // Start streaming - this returns immediately, updates come via onmessage
     await invoke('stream_terminal', { id: terminalId, output: streamChannel });
     console.log('Terminal streaming started');
   } catch (error) {
@@ -150,8 +153,7 @@ async function startTerminalStream() {
   }
 }
 
-// Handle window resize
-async function handleResize() {
+async function handleResize(): Promise<void> {
   if (terminalId === null || renderer === null) return;
   
   const { cols, rows } = calculateDimensions();
@@ -164,8 +166,7 @@ async function handleResize() {
   }
 }
 
-// Setup window controls
-function setupWindowControls() {
+function setupWindowControls(): void {
   const appWindow = getCurrentWindow();
   
   document.querySelector('.titlebar-btn.close')?.addEventListener('click', () => {
@@ -188,7 +189,7 @@ function setupWindowControls() {
 // Main initialization
 document.addEventListener('DOMContentLoaded', async () => {
   // Apply liquid glass effect (19% opacity dark tint, blur handled by system)
-  // Hex alpha: 30 = ~19% (48/255)
+  // Note: macOS dims vibrancy when window loses focus - this is expected behavior
   try {
     await setLiquidGlassEffect({
       tintColor: '#1a112830', // Dark purple tint at 19% opacity

@@ -10,19 +10,17 @@ use vte::{Params, Perform};
 pub struct Terminal {
     parser: vte::Parser,
 
-    // Dual buffer architecture
+    /// Dual buffer architecture: primary screen for normal operation
     primary_screen: Screen,
+    /// Alternate screen for TUI applications (vim, htop, etc.)
     alternate_screen: Screen,
     using_alternate: bool,
 
-    // Per-buffer saved cursor state (for DECSC/DECRC)
+    /// Per-buffer saved cursor state for DECSC/DECRC
     primary_cursor_state: SavedCursorState,
     alternate_cursor_state: SavedCursorState,
 
-    // State for building escape sequences
-    intermediate: Vec<u8>,
-
-    // Bracketed paste mode (CSI ?2004h/l)
+    /// Bracketed paste mode (CSI ?2004h/l)
     bracketed_paste_mode: bool,
 }
 
@@ -35,7 +33,6 @@ impl Terminal {
             using_alternate: false,
             primary_cursor_state: SavedCursorState::default(),
             alternate_cursor_state: SavedCursorState::default(),
-            intermediate: Vec::new(),
             bracketed_paste_mode: false,
         }
     }
@@ -54,17 +51,8 @@ impl Terminal {
         self.parser.advance(&mut performer, bytes);
     }
 
-    /// Get reference to active screen
-    fn active_screen(&self) -> &Screen {
-        if self.using_alternate {
-            &self.alternate_screen
-        } else {
-            &self.primary_screen
-        }
-    }
-
     /// Get mutable reference to active screen
-    fn active_screen_mut(&mut self) -> &mut Screen {
+    pub fn screen_mut(&mut self) -> &mut Screen {
         if self.using_alternate {
             &mut self.alternate_screen
         } else {
@@ -72,14 +60,13 @@ impl Terminal {
         }
     }
 
-    /// Get mutable reference to screen (public accessor for active screen)
-    pub fn screen_mut(&mut self) -> &mut Screen {
-        self.active_screen_mut()
-    }
-
-    /// Get reference to screen (public accessor for active screen)
+    /// Get reference to active screen
     pub fn screen(&self) -> &Screen {
-        self.active_screen()
+        if self.using_alternate {
+            &self.alternate_screen
+        } else {
+            &self.primary_screen
+        }
     }
 
     /// Check if using alternate screen buffer
@@ -111,15 +98,6 @@ struct TerminalPerformer<'a> {
 }
 
 impl<'a> TerminalPerformer<'a> {
-    /// Get reference to active screen
-    fn active_screen(&self) -> &Screen {
-        if *self.using_alternate {
-            self.alternate_screen
-        } else {
-            self.primary_screen
-        }
-    }
-
     /// Get mutable reference to active screen
     fn active_screen_mut(&mut self) -> &mut Screen {
         if *self.using_alternate {
@@ -268,6 +246,11 @@ impl<'a> TerminalPerformer<'a> {
         }
     }
 
+    /// Extract a CSI parameter with default value, ensuring minimum of 1
+    fn param_or_default(params: &[u16], index: usize, default: u16) -> usize {
+        params.get(index).copied().unwrap_or(default).max(1) as usize
+    }
+
     /// Parse extended color (256-color or true color)
     fn parse_extended_color(params: &[u16], i: &mut usize) -> Option<Color> {
         if *i + 1 >= params.len() {
@@ -350,29 +333,24 @@ impl Perform for TerminalPerformer<'_> {
         match (action, intermediates) {
             // Cursor movement
             ('A', []) => {
-                // Cursor Up
-                let n = params.first().copied().unwrap_or(1).max(1) as usize;
+                let n = Self::param_or_default(&params, 0, 1);
                 self.active_screen_mut().cursor_up(n);
             }
             ('B', []) => {
-                // Cursor Down
-                let n = params.first().copied().unwrap_or(1).max(1) as usize;
+                let n = Self::param_or_default(&params, 0, 1);
                 self.active_screen_mut().cursor_down(n);
             }
             ('C', []) => {
-                // Cursor Forward
-                let n = params.first().copied().unwrap_or(1).max(1) as usize;
+                let n = Self::param_or_default(&params, 0, 1);
                 self.active_screen_mut().cursor_forward(n);
             }
             ('D', []) => {
-                // Cursor Backward
-                let n = params.first().copied().unwrap_or(1).max(1) as usize;
+                let n = Self::param_or_default(&params, 0, 1);
                 self.active_screen_mut().cursor_backward(n);
             }
             ('H', []) | ('f', []) => {
-                // Cursor Position
-                let row = params.first().copied().unwrap_or(1).max(1) as usize;
-                let col = params.get(1).copied().unwrap_or(1).max(1) as usize;
+                let row = Self::param_or_default(&params, 0, 1);
+                let col = Self::param_or_default(&params, 1, 1);
                 self.active_screen_mut().set_cursor(row, col);
             }
             ('J', []) => {
@@ -402,14 +380,8 @@ impl Perform for TerminalPerformer<'_> {
                 for param in &params {
                     match *param {
                         25 => self.active_screen_mut().set_cursor_visible(true),
-                        1049 => {
-                            // Enable alternate screen buffer
-                            self.enter_alternate_screen();
-                        }
-                        2004 => {
-                            // Enable bracketed paste mode
-                            *self.bracketed_paste_mode = true;
-                        }
+                        1049 => self.enter_alternate_screen(),
+                        2004 => *self.bracketed_paste_mode = true,
                         _ => {}
                     }
                 }
@@ -419,33 +391,24 @@ impl Perform for TerminalPerformer<'_> {
                 for param in &params {
                     match *param {
                         25 => self.active_screen_mut().set_cursor_visible(false),
-                        1049 => {
-                            // Disable alternate screen buffer
-                            self.leave_alternate_screen();
-                        }
-                        2004 => {
-                            // Disable bracketed paste mode
-                            *self.bracketed_paste_mode = false;
-                        }
+                        1049 => self.leave_alternate_screen(),
+                        2004 => *self.bracketed_paste_mode = false,
                         _ => {}
                     }
                 }
             }
             ('r', []) => {
-                // DECSTBM - Set Scrolling Region
-                // CSI Pt ; Pb r - set scroll region from row Pt to Pb (1-indexed)
-                let top = params.first().copied().unwrap_or(1).max(1) as usize;
-                let bottom = params.get(1).copied().unwrap_or(0) as usize; // 0 = last row
+                // DECSTBM - Set Scrolling Region (1-indexed, 0 = last row)
+                let top = Self::param_or_default(&params, 0, 1);
+                let bottom = params.get(1).copied().unwrap_or(0) as usize;
                 self.active_screen_mut().set_scroll_region(top, bottom);
             }
             ('S', []) => {
-                // SU - Scroll Up
-                let n = params.first().copied().unwrap_or(1).max(1) as usize;
+                let n = Self::param_or_default(&params, 0, 1);
                 self.active_screen_mut().scroll_up(n);
             }
             ('T', []) => {
-                // SD - Scroll Down
-                let n = params.first().copied().unwrap_or(1).max(1) as usize;
+                let n = Self::param_or_default(&params, 0, 1);
                 self.active_screen_mut().scroll_down(n);
             }
             _ => {
@@ -493,4 +456,3 @@ impl Perform for TerminalPerformer<'_> {
     }
 }
 
-// Remove the old Perform impl for Terminal since we're now using TerminalPerformer exclusively
