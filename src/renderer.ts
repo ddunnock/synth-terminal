@@ -148,19 +148,30 @@ export class TerminalRenderer {
     const metrics = this.ctx.measureText('M');
     this.charWidth = metrics.width;
     this.charHeight = 18; // Line height
+
+    // Fallback if font measurement fails
+    if (this.charWidth <= 0 || !Number.isFinite(this.charWidth)) {
+      console.warn('[renderer] Font measurement failed, using fallback width of 8px');
+      this.charWidth = 8;
+    }
+    console.log('[renderer] Font measured:', this.charWidth, 'x', this.charHeight);
   }
   
   private setupCanvas() {
     const container = this.canvas.parentElement!;
     const rect = container.getBoundingClientRect();
-    
+    console.log('[renderer] Container rect:', rect.width, 'x', rect.height);
+
     // Set canvas size (accounting for device pixel ratio for crisp text)
     const dpr = window.devicePixelRatio || 1;
     this.canvas.width = (rect.width - 24) * dpr;
     this.canvas.height = (rect.height - 24) * dpr;
     this.canvas.style.width = `${rect.width - 24}px`;
     this.canvas.style.height = `${rect.height - 24}px`;
-    
+    console.log('[renderer] Canvas size:', this.canvas.width, 'x', this.canvas.height, 'at dpr', dpr);
+
+    // Reset transform before scaling (prevents cumulative scaling on resize)
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ctx.scale(dpr, dpr);
     this.ctx.font = '13px "Maple Mono NF", "MesloLGS NF", monospace';
     this.ctx.textBaseline = 'top';
@@ -176,9 +187,13 @@ export class TerminalRenderer {
   
   private updateCursor() {
     if (!this.cursorElement) return;
-    
-    this.cursorElement.style.left = `${this.cursorX * this.charWidth}px`;
-    this.cursorElement.style.top = `${this.cursorY * this.charHeight}px`;
+
+    const left = this.cursorX * this.charWidth;
+    const top = this.cursorY * this.charHeight;
+    console.log(`[renderer] cursor position: (${this.cursorX}, ${this.cursorY}) -> (${left}px, ${top}px), visible: ${this.cursorVisible}`);
+
+    this.cursorElement.style.left = `${left}px`;
+    this.cursorElement.style.top = `${top}px`;
     this.cursorElement.style.display = this.cursorVisible ? 'block' : 'none';
   }
   
@@ -190,39 +205,50 @@ export class TerminalRenderer {
   }
   
   renderFullScreen(state: ScreenState) {
+    console.log('[renderer] renderFullScreen:', state.cols, 'x', state.rows, 'cursor at', state.cursor_x, state.cursor_y);
     this.cols = state.cols;
     this.rows = state.rows;
     this.cells = state.cells;
     this.cursorX = state.cursor_x;
     this.cursorY = state.cursor_y;
     this.cursorVisible = state.cursor_visible;
-    
+
     this.render();
   }
-  
+
   applyUpdate(update: ScreenUpdate) {
+    console.log('[renderer] applyUpdate:', update.dirty_rows.length, 'dirty rows, cursor at', update.cursor_x, update.cursor_y);
     // Apply dirty rows
     for (const [rowIndex, rowCells] of update.dirty_rows) {
       if (rowIndex < this.cells.length) {
         this.cells[rowIndex] = rowCells;
+        // Log first non-empty cell in this row
+        const nonEmpty = rowCells.find(c => c.char !== ' ');
+        if (nonEmpty) {
+          console.log('[renderer] Row', rowIndex, 'has content, first char:', nonEmpty.char);
+        }
       }
     }
-    
+
     this.cursorX = update.cursor_x;
     this.cursorY = update.cursor_y;
     this.cursorVisible = update.cursor_visible;
-    
+
     this.render();
   }
   
   private render() {
     // Clear canvas
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    
-    // Clear overlay
-    this.overlay.innerHTML = '';
+
+    // Clear overlay (use removeChild to avoid innerHTML)
+    while (this.overlay.firstChild) {
+      this.overlay.removeChild(this.overlay.firstChild);
+    }
     this.createCursor();
-    
+
+    console.log('[renderer] render() called, charWidth:', this.charWidth, 'charHeight:', this.charHeight, 'cells:', this.cells.length, 'x', this.cells[0]?.length);
+
     // Render each cell
     for (let y = 0; y < this.rows && y < this.cells.length; y++) {
       const row = this.cells[y];
@@ -233,7 +259,7 @@ export class TerminalRenderer {
         const char = cell.char === ' ' ? '\u00A0' : cell.char; // Non-breaking space
         
         if (cell.style.hidden) {
-          rowHtml += `<span class="cell">\u00A0</span>`;
+          rowHtml += `<span class="cell" style="width: ${this.charWidth}px;">\u00A0</span>`;
           continue;
         }
         
@@ -252,7 +278,7 @@ export class TerminalRenderer {
         if (cell.style.dim) classes.push('cell-dim');
         
         // Add glow class based on color
-        if (shouldGlow(cell.style.fg) && !cell.style.dim) {
+        if (!cell.style.dim) {
           if ('Named' in cell.style.fg) {
             const colorName = cell.style.fg.Named.toLowerCase();
             if (colorName.includes('red') || colorName.includes('magenta')) {
@@ -263,19 +289,24 @@ export class TerminalRenderer {
               classes.push('glow-string');
             } else if (colorName.includes('yellow')) {
               classes.push('glow-number');
+            } else if (colorName === 'white' || colorName === 'brightwhite' || colorName === 'foreground') {
+              classes.push('glow-default');
             }
+          } else if (shouldGlow(cell.style.fg)) {
+            // RGB colors that are bright enough get default glow
+            classes.push('glow-default');
           }
         }
         
-        // Build inline styles
-        let style = `color: ${fgColor};`;
+        // Build inline styles - width is critical for monospace alignment
+        let style = `color: ${fgColor}; width: ${this.charWidth}px;`;
         if (bgColor !== 'transparent') {
           style += ` background: ${bgColor};`;
         }
         if (cell.style.strikethrough) {
           style += ' text-decoration: line-through;';
         }
-        
+
         rowHtml += `<span class="${classes.join(' ')}" style="${style}">${this.escapeHtml(char)}</span>`;
       }
       

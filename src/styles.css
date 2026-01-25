@@ -58,6 +58,10 @@
   --text-yellow: #fffef4;
   --text-purple: #faf5ff;
   --text-orange: #fff5fa;
+
+  /* White/default glow with subtle blue tint */
+  --neon-white: #e8f0ff;
+  --glow-white: #a8c8ff55;
   
   /* Font */
   --font-family: 'Maple Mono NF', 'MesloLGS NF', 'Fira Code', monospace;
@@ -258,38 +262,93 @@ body {
 .glow-keyword {
   color: var(--text-pink);
   text-shadow:
-    0 0 4px #fff,                /* White hot center */
-    0 0 8px var(--neon-pink),    /* Inner neon glow */
-    0 0 12px var(--glow-pink),   /* Outer soft glow */
-    0 0 20px var(--glow-pink);   /* Ambient glow */
+    0 0 3px var(--neon-pink),
+    0 0 6px var(--glow-pink);
+  animation: pulsate-pink 2s ease-in-out infinite alternate;
 }
 
 /* Function glow - cyan */
 .glow-function {
   color: var(--text-cyan);
   text-shadow:
-    0 0 4px #fff,
-    0 0 8px var(--neon-cyan),
-    0 0 12px var(--glow-cyan),
-    0 0 20px var(--glow-cyan);
+    0 0 3px var(--neon-cyan),
+    0 0 6px var(--glow-cyan);
+  animation: pulsate-cyan 2s ease-in-out infinite alternate;
 }
 
 /* String glow - green */
 .glow-string {
   color: var(--text-green);
   text-shadow:
-    0 0 4px #fff,
-    0 0 8px var(--neon-green),
-    0 0 12px var(--glow-green);
+    0 0 3px var(--neon-green),
+    0 0 6px var(--glow-green);
+  animation: pulsate-green 2s ease-in-out infinite alternate;
 }
 
 /* Number glow - yellow/orange */
 .glow-number {
   color: var(--text-orange);
   text-shadow:
-    0 0 4px #fff,
-    0 0 8px var(--neon-orange),
-    0 0 12px var(--glow-orange);
+    0 0 3px var(--neon-orange),
+    0 0 6px var(--glow-orange);
+  animation: pulsate-orange 2s ease-in-out infinite alternate;
+}
+
+/* Subtle pulsate animations for neon flicker effect */
+@keyframes pulsate-pink {
+  0% {
+    text-shadow:
+      0 0 2px var(--neon-pink),
+      0 0 5px var(--glow-pink);
+  }
+  100% {
+    text-shadow:
+      0 0 4px var(--neon-pink),
+      0 0 8px var(--glow-pink),
+      0 0 12px var(--glow-pink);
+  }
+}
+
+@keyframes pulsate-cyan {
+  0% {
+    text-shadow:
+      0 0 2px var(--neon-cyan),
+      0 0 5px var(--glow-cyan);
+  }
+  100% {
+    text-shadow:
+      0 0 4px var(--neon-cyan),
+      0 0 8px var(--glow-cyan),
+      0 0 12px var(--glow-cyan);
+  }
+}
+
+@keyframes pulsate-green {
+  0% {
+    text-shadow:
+      0 0 2px var(--neon-green),
+      0 0 5px var(--glow-green);
+  }
+  100% {
+    text-shadow:
+      0 0 4px var(--neon-green),
+      0 0 8px var(--glow-green),
+      0 0 12px var(--glow-green);
+  }
+}
+
+@keyframes pulsate-orange {
+  0% {
+    text-shadow:
+      0 0 2px var(--neon-orange),
+      0 0 5px var(--glow-orange);
+  }
+  100% {
+    text-shadow:
+      0 0 4px var(--neon-orange),
+      0 0 8px var(--glow-orange),
+      0 0 12px var(--glow-orange);
+  }
 }
 
 /* Comment (no glow, dimmed) */
@@ -302,10 +361,46 @@ body {
 .glow-prompt {
   color: var(--text-purple);
   text-shadow:
-    0 0 4px #fff,
-    0 0 8px var(--neon-purple),
-    0 0 12px var(--glow-purple),
-    0 0 20px var(--glow-purple);
+    0 0 3px var(--neon-purple),
+    0 0 6px var(--glow-purple);
+  animation: pulsate-purple 2s ease-in-out infinite alternate;
+}
+
+@keyframes pulsate-purple {
+  0% {
+    text-shadow:
+      0 0 2px var(--neon-purple),
+      0 0 5px var(--glow-purple);
+  }
+  100% {
+    text-shadow:
+      0 0 4px var(--neon-purple),
+      0 0 8px var(--glow-purple),
+      0 0 12px var(--glow-purple);
+  }
+}
+
+/* Default/white text glow - subtle blue tint */
+.glow-default {
+  color: var(--fg-primary);
+  text-shadow:
+    0 0 2px var(--neon-white),
+    0 0 5px var(--glow-white);
+  animation: pulsate-white 2s ease-in-out infinite alternate;
+}
+
+@keyframes pulsate-white {
+  0% {
+    text-shadow:
+      0 0 1px var(--neon-white),
+      0 0 3px var(--glow-white);
+  }
+  100% {
+    text-shadow:
+      0 0 3px var(--neon-white),
+      0 0 6px var(--glow-white),
+      0 0 10px var(--glow-white);
+  }
 }
 
 /* Bold text gets slightly more glow */
@@ -319,10 +414,8 @@ body {
 .cell-bold.glow-string,
 .cell-bold.glow-prompt {
   text-shadow:
-    0 0 5px #fff,
-    0 0 10px currentColor,
-    0 0 15px currentColor,
-    0 0 25px currentColor;
+    0 0 4px currentColor,
+    0 0 8px currentColor;
 }
 
 /* Italic text */
@@ -340,10 +433,8 @@ body {
   position: absolute;
   background: var(--neon-pink);
   box-shadow:
-    0 0 4px #fff,
-    0 0 8px var(--neon-pink),
-    0 0 12px var(--glow-pink),
-    0 0 20px var(--glow-pink);
+    0 0 3px var(--neon-pink),
+    0 0 6px var(--glow-pink);
   animation: cursor-blink 1s infinite;
 }
 
@@ -411,4 +502,18 @@ body {
 
 #app.crt-flicker {
   animation: flicker 0.1s infinite;
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .glow-keyword,
+  .glow-function,
+  .glow-string,
+  .glow-number,
+  .glow-prompt,
+  .glow-default,
+  .cursor,
+  #app.crt-flicker {
+    animation: none;
+  }
 }
