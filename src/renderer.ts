@@ -70,13 +70,36 @@ function shouldGlow(color: Color): boolean {
   if ('Named' in color) {
     // Glow for neon colors
     return ['Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan',
-            'BrightRed', 'BrightGreen', 'BrightYellow', 'BrightBlue', 
+            'BrightRed', 'BrightGreen', 'BrightYellow', 'BrightBlue',
             'BrightMagenta', 'BrightCyan'].includes(color.Named);
   }
   if ('Rgb' in color) {
     // Glow for bright colors
     const [r, g, b] = color.Rgb;
     return Math.max(r, g, b) > 200;
+  }
+  return false;
+}
+
+// Check if a color is white/light gray (for default glow)
+function isWhitish(color: Color): boolean {
+  if ('Named' in color) {
+    return ['White', 'BrightWhite', 'Foreground'].includes(color.Named);
+  }
+  if ('Indexed' in color) {
+    const idx = color.Indexed;
+    // Standard white (7) or bright white (15)
+    if (idx === 7 || idx === 15) return true;
+    // Grayscale range (232-255), pick lighter ones (>240)
+    if (idx >= 240 && idx <= 255) return true;
+    return false;
+  }
+  if ('Rgb' in color) {
+    const [r, g, b] = color.Rgb;
+    // All channels high and similar = whitish
+    const min = Math.min(r, g, b);
+    const max = Math.max(r, g, b);
+    return min > 180 && (max - min) < 40;
   }
   return false;
 }
@@ -289,11 +312,14 @@ export class TerminalRenderer {
               classes.push('glow-string');
             } else if (colorName.includes('yellow')) {
               classes.push('glow-number');
-            } else if (colorName === 'white' || colorName === 'brightwhite' || colorName === 'foreground') {
+            } else if (isWhitish(cell.style.fg)) {
               classes.push('glow-default');
             }
+          } else if (isWhitish(cell.style.fg)) {
+            // Indexed or RGB white-ish colors get default glow
+            classes.push('glow-default');
           } else if (shouldGlow(cell.style.fg)) {
-            // RGB colors that are bright enough get default glow
+            // Other bright RGB colors get default glow
             classes.push('glow-default');
           }
         }

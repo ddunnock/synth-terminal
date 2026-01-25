@@ -253,6 +253,8 @@ body {
   text-align: center;
   vertical-align: top;
   overflow: visible;  /* Allow glow to extend beyond cell boundaries */
+  /* Subtle dark stroke helps icons/emojis pop against busy backgrounds */
+  -webkit-text-stroke: 0.3px rgba(0, 0, 0, 0.4);
   /* Crisp text on Retina */
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "kern" 1;
@@ -260,37 +262,49 @@ body {
 
 /* Keyword glow (for syntax highlighting) - pink/magenta */
 .glow-keyword {
-  color: var(--text-pink);
+  color: #fff;
   text-shadow:
-    0 0 3px var(--neon-pink),
-    0 0 6px var(--glow-pink);
+    0 0 1px #fff,
+    0 0 2px #fff,
+    0 0 4px #fff,
+    0 0 8px var(--neon-pink),
+    0 0 12px var(--glow-pink);
   animation: pulsate-pink 2s ease-in-out infinite alternate;
 }
 
 /* Function glow - cyan */
 .glow-function {
-  color: var(--text-cyan);
+  color: #fff;
   text-shadow:
-    0 0 3px var(--neon-cyan),
-    0 0 6px var(--glow-cyan);
+    0 0 1px #fff,
+    0 0 2px #fff,
+    0 0 4px #fff,
+    0 0 8px var(--neon-cyan),
+    0 0 12px var(--glow-cyan);
   animation: pulsate-cyan 2s ease-in-out infinite alternate;
 }
 
-/* String glow - green */
+/* String glow - green (slightly reduced) */
 .glow-string {
-  color: var(--text-green);
+  color: #fff;
   text-shadow:
-    0 0 3px var(--neon-green),
-    0 0 6px var(--glow-green);
+    0 0 1px #fff,
+    0 0 2px #fff,
+    0 0 3px #fff,
+    0 0 6px var(--neon-green),
+    0 0 10px var(--glow-green);
   animation: pulsate-green 2s ease-in-out infinite alternate;
 }
 
 /* Number glow - yellow/orange */
 .glow-number {
-  color: var(--text-orange);
+  color: #fff;
   text-shadow:
-    0 0 3px var(--neon-orange),
-    0 0 6px var(--glow-orange);
+    0 0 1px #fff,
+    0 0 2px #fff,
+    0 0 4px #fff,
+    0 0 8px var(--neon-orange),
+    0 0 12px var(--glow-orange);
   animation: pulsate-orange 2s ease-in-out infinite alternate;
 }
 
@@ -298,41 +312,56 @@ body {
 @keyframes pulsate-pink {
   0% {
     text-shadow:
-      0 0 2px var(--neon-pink),
-      0 0 5px var(--glow-pink);
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 6px var(--neon-pink),
+      0 0 10px var(--glow-pink);
   }
   100% {
     text-shadow:
-      0 0 4px var(--neon-pink),
-      0 0 8px var(--glow-pink),
-      0 0 12px var(--glow-pink);
+      0 0 1px #fff,
+      0 0 3px #fff,
+      0 0 5px #fff,
+      0 0 10px var(--neon-pink),
+      0 0 15px var(--glow-pink);
   }
 }
 
 @keyframes pulsate-cyan {
   0% {
     text-shadow:
-      0 0 2px var(--neon-cyan),
-      0 0 5px var(--glow-cyan);
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 6px var(--neon-cyan),
+      0 0 10px var(--glow-cyan);
   }
   100% {
     text-shadow:
-      0 0 4px var(--neon-cyan),
-      0 0 8px var(--glow-cyan),
-      0 0 12px var(--glow-cyan);
+      0 0 1px #fff,
+      0 0 3px #fff,
+      0 0 5px #fff,
+      0 0 10px var(--neon-cyan),
+      0 0 15px var(--glow-cyan);
   }
 }
 
 @keyframes pulsate-green {
   0% {
     text-shadow:
-      0 0 2px var(--neon-green),
-      0 0 5px var(--glow-green);
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 5px var(--neon-green),
+      0 0 8px var(--glow-green);
   }
   100% {
     text-shadow:
-      0 0 4px var(--neon-green),
-      0 0 8px var(--glow-green),
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 4px #fff,
+      0 0 8px var(--neon-green),
       0 0 12px var(--glow-green);
   }
 }
@@ -340,14 +369,19 @@ body {
 @keyframes pulsate-orange {
   0% {
     text-shadow:
-      0 0 2px var(--neon-orange),
-      0 0 5px var(--glow-orange);
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 6px var(--neon-orange),
+      0 0 10px var(--glow-orange);
   }
   100% {
     text-shadow:
-      0 0 4px var(--neon-orange),
-      0 0 8px var(--glow-orange),
-      0 0 12px var(--glow-orange);
+      0 0 1px #fff,
+      0 0 3px #fff,
+      0 0 5px #fff,
+      0 0 10px var(--neon-orange),
+      0 0 15px var(--glow-orange);
   }
 }
 
@@ -359,31 +393,40 @@ body {
 
 /* Prompt glow - purple */
 .glow-prompt {
-  color: var(--text-purple);
+  color: #fff;
   text-shadow:
-    0 0 3px var(--neon-purple),
-    0 0 6px var(--glow-purple);
+    0 0 1px #fff,
+    0 0 2px #fff,
+    0 0 4px #fff,
+    0 0 8px var(--neon-purple),
+    0 0 12px var(--glow-purple);
   animation: pulsate-purple 2s ease-in-out infinite alternate;
 }
 
 @keyframes pulsate-purple {
   0% {
     text-shadow:
-      0 0 2px var(--neon-purple),
-      0 0 5px var(--glow-purple);
+      0 0 1px #fff,
+      0 0 2px #fff,
+      0 0 3px #fff,
+      0 0 6px var(--neon-purple),
+      0 0 10px var(--glow-purple);
   }
   100% {
     text-shadow:
-      0 0 4px var(--neon-purple),
-      0 0 8px var(--glow-purple),
-      0 0 12px var(--glow-purple);
+      0 0 1px #fff,
+      0 0 3px #fff,
+      0 0 5px #fff,
+      0 0 10px var(--neon-purple),
+      0 0 15px var(--glow-purple);
   }
 }
 
-/* Default/white text glow - subtle blue tint */
+/* Default/white text glow - subtle blue tint (more subdued) */
 .glow-default {
   color: var(--fg-primary);
   text-shadow:
+    0 0 1px #fff,
     0 0 2px var(--neon-white),
     0 0 5px var(--glow-white);
   animation: pulsate-white 2s ease-in-out infinite alternate;
@@ -392,14 +435,15 @@ body {
 @keyframes pulsate-white {
   0% {
     text-shadow:
-      0 0 1px var(--neon-white),
-      0 0 3px var(--glow-white);
+      0 0 1px #fff,
+      0 0 2px var(--neon-white),
+      0 0 4px var(--glow-white);
   }
   100% {
     text-shadow:
+      0 0 1px #fff,
       0 0 3px var(--neon-white),
-      0 0 6px var(--glow-white),
-      0 0 10px var(--glow-white);
+      0 0 6px var(--glow-white);
   }
 }
 
