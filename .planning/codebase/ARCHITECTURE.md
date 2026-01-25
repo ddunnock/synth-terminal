@@ -1,197 +1,181 @@
 # Architecture
 
-**Analysis Date:** 2026-01-24
+**Analysis Date:** 2026-01-25
 
 ## Pattern Overview
 
-**Overall:** Layered Desktop Application with Tauri IPC Bridge
+**Overall:** Desktop Terminal Emulator with Split Frontend/Backend Architecture
 
 **Key Characteristics:**
-- Separation of concerns: Rust backend (low-level terminal/PTY management) and TypeScript frontend (rendering/UI)
-- Real-time polling architecture with dirty-row optimization for efficient screen updates
-- Canvas + DOM hybrid rendering for combining text performance with CSS glow effects
-- Event-driven keyboard input pipeline translated to terminal escape sequences
-- Stateful terminal emulation with VT parser integration
+- Tauri desktop application (Rust backend + TypeScript/Canvas frontend)
+- Monolithic Rust backend handling PTY, terminal parsing, and screen state
+- Stateless frontend consuming updates via event-driven Channel API
+- Canvas-based rendering with neon glow effects
+- Dual-screen buffer support (primary + alternate) for TUI applications
 
 ## Layers
 
-**Backend (Rust) - Fast Core:**
-- Location: `src-tauri/src/`
-- Contains: PTY management, terminal emulation, screen buffer, ANSI parsing
-- Depends on: `portable_pty`, `vte` parser crate, `parking_lot` synchronization
-- Used by: Frontend via Tauri IPC commands
+**Backend - PTY & Shell Management (`src-tauri/src/pty_manager.rs`):**
+- Purpose: Spawn and manage pseudo-terminal processes, handle OS-level shell communication
+- Location: `src-tauri/src/pty_manager.rs`
+- Contains: PTY pair creation, reader thread, I/O handling
+- Depends on: `portable_pty`, `crossbeam_channel`
+- Used by: `Terminal` for raw input/output stream
 
-**Frontend (TypeScript) - Rendering & Input:**
-- Location: `src/`
-- Contains: DOM event handling, keyboard translation, canvas rendering, overlay text rendering
-- Depends on: `@tauri-apps/api` for IPC communication
-- Used by: Browser (Vite dev server), Tauri WebView in production
+**Backend - Terminal Parser & Emulator (`src-tauri/src/terminal.rs`):**
+- Purpose: Parse ANSI escape sequences and apply state changes to screen
+- Location: `src-tauri/src/terminal.rs`
+- Contains: VTE parser integration, dual screen buffer management, escape sequence handling
+- Depends on: `vte` crate, `Screen` layer
+- Used by: `Commands` layer for processing PTY output
 
-**IPC Bridge (Tauri Commands):**
+**Backend - Screen State (`src-tauri/src/screen.rs`):**
+- Purpose: Maintain terminal grid, cursor position, cell styling, scrollback, and dirty tracking
+- Location: `src-tauri/src/screen.rs`
+- Contains: Cell grid, scrollback buffer management, row dirty-flag tracking, style state
+- Depends on: `unicode_width`, `serde`
+- Used by: `Terminal` for rendering state
+
+**Backend - Commands/IPC (`src-tauri/src/commands.rs`):**
+- Purpose: Expose Tauri command handlers for frontend communication
 - Location: `src-tauri/src/commands.rs`
-- Exposes: `create_terminal`, `write_to_terminal`, `get_screen_update`, `resize_terminal`, `close_terminal`
-- Communication: Bidirectional async/await with JSON serialization
+- Contains: Terminal instance management, request/response handlers, Channel setup
+- Depends on: All backend layers
+- Used by: Frontend via Tauri invoke API
 
-**UI Chrome:**
-- Location: `index.html`, `src/styles.css`
-- Contains: Titlebar, terminal container, window controls
-- Styling: Synthwave synthwave dark theme with CSS glow effects
+**Frontend - Main Entry Point (`src/main.ts`):**
+- Purpose: Initialize application, set up Tauri communication, manage terminal lifecycle
+- Location: `src/main.ts`
+- Contains: Terminal creation, stream Channel setup, window controls, keyboard handler setup
+- Depends on: `TerminalRenderer`, `setupKeyboardHandler`, Tauri API
+- Used by: HTML entry point
+
+**Frontend - Renderer (`src/renderer.ts`):**
+- Purpose: Pure canvas rendering with neon glow effects and scrollback viewport management
+- Location: `src/renderer.ts`
+- Contains: Canvas drawing, color mapping, glow animation, scrollback rendering, cursor management
+- Depends on: Canvas API, requestAnimationFrame
+- Used by: Main for screen updates
+
+**Frontend - Keyboard Handler (`src/keyboard.ts`):**
+- Purpose: Translate keyboard events and paste events into terminal escape sequences
+- Location: `src/keyboard.ts`
+- Contains: Key event translation, modifier handling, bracketed paste mode support
+- Depends on: DOM events
+- Used by: Main for input capture
 
 ## Data Flow
 
-**Terminal Initialization:**
+**Terminal Output Stream (Event-Driven):**
 
-1. Frontend loads, calls `create_terminal(cols, rows)` via Tauri
-2. Backend creates PTY with default shell (`$SHELL` or `/bin/zsh`)
-3. Terminal emulator instance created with Screen buffer
-4. Backend returns `CreateTerminalResponse` with terminal ID and initial screen state
-5. Frontend renders initial state via `TerminalRenderer.renderFullScreen()`
-6. Update loop starts polling for new data
+1. PTY reader thread in `PtyManager` reads 8KB chunks from shell
+2. Data sent via `crossbeam_channel` to `Terminal::process()`
+3. `Terminal` parses bytes through `vte::Parser`, applies changes to active `Screen`
+4. `Screen` marks modified rows as dirty and accumulates scrollback
+5. `Commands::stream_terminal()` receives from channel, collects dirty rows + new scrollback
+6. Backend sends `TerminalOutput` through `Channel<TerminalOutput>` to frontend
+7. Frontend receives via `streamChannel.onmessage`, passes to `TerminalRenderer`
+8. Renderer updates internal grid and re-paints dirty rows on canvas
 
-**Input Pipeline:**
+**Keyboard Input (Synchronous):**
 
 1. User presses key
-2. `keyboard.ts` captures `keydown` event
-3. `translateKeyEvent()` converts to terminal escape sequence or ASCII
-4. Sends data to backend via `write_to_terminal(id, data)`
-5. Backend writes bytes to PTY stdin
-6. Shell processes input and outputs to PTY stdout
-
-**Output Pipeline:**
-
-1. Frontend poll calls `get_screen_update(id)` (~60fps via `requestAnimationFrame`)
-2. Backend reads all available PTY output (non-blocking `recv_all()`)
-3. Output piped through VT parser which calls `Terminal.Perform` trait methods
-4. Terminal state machine updates `Screen` buffer with parsed sequences
-5. Dirty rows collected from screen buffer
-6. Backend returns `ScreenUpdate` with only changed rows + cursor position
-7. Frontend applies update via `renderer.applyUpdate()` - only re-renders dirty rows
-8. Cursor DOM element repositioned
+2. `keyboard.ts::translateKeyEvent()` converts to escape sequence string
+3. Frontend calls `invoke('write_to_terminal', { id, data })`
+4. Backend `write_to_terminal` command writes bytes to PTY via `PtyManager::write()`
+5. Shell reads input, produces output
+6. Loop back to step 1 in Terminal Output Stream
 
 **State Management:**
 
-- **Backend:** `AppState` holds `HashMap<u32, TerminalInstance>` - each terminal is independent
-- **Frontend:** Global state in `main.ts`: `terminalId`, `renderer`, `updateInterval`
-- **Synchronization:** Parking lot `Mutex` for thread-safe access on backend
-- **Screen Buffer:** Dirty tracking vector prevents re-rendering unchanged content
+- **Backend State:** Immutable during processing. Updates are read-only from `Screen`. Dirty tracking ensures only changed rows are sent.
+- **Frontend State:** Minimal. Only stores current grid cells in renderer, scroll position, cursor position. Updated each time `applyUpdate()` is called.
+- **No bidirectional sync:** Frontend never modifies backend state. All state mutations originate from shell output.
 
 ## Key Abstractions
 
-**TerminalRenderer (TypeScript):**
-- Purpose: Bridge between terminal grid data and visual DOM/Canvas
-- Examples: `src/renderer.ts`
-- Pattern: Class-based singleton per window, manages canvas context and overlay
-- Key methods:
-  - `renderFullScreen(state)` - Full redraw on init or resize
-  - `applyUpdate(update)` - Efficient incremental update
-  - `render()` - Private method that does actual DOM manipulation
-  - Color conversion and glow effect classification
+**Screen Buffer (Primary/Alternate):**
+- Purpose: Dual screen model matching VT100 standards (for vim, tmux, etc.)
+- Examples: `src-tauri/src/screen.rs::Screen` struct with `primary_screen` and `alternate_screen`
+- Pattern: Active buffer accessed via `active_screen()`, switches via `enter_alternate_screen()`
 
-**Terminal (Rust):**
-- Purpose: ANSI/VT escape sequence parser and emulator state machine
-- Examples: `src-tauri/src/terminal.rs`
-- Pattern: Implements `vte::Perform` trait to react to parsed sequences
-- Stateful: Maintains current style, intermediate sequences, screen reference
-- Key sequences handled: Cursor movement (CSI), SGR (colors/bold), erase commands, window title
+**Cell & CellStyle:**
+- Purpose: Represents a single character cell with complete styling (color, bold, underline, etc.)
+- Examples: `src-tauri/src/screen.rs::Cell` and `CellStyle`
+- Pattern: Immutable after creation, serialized to frontend for rendering
 
-**Screen (Rust):**
-- Purpose: Grid buffer with dirty tracking and cursor management
-- Examples: `src-tauri/src/screen.rs`
-- Pattern: 2D vector of `Cell` structs with metadata vectors for dirty rows and scrollback
-- Key operations:
-  - `write_char()` - Add character at cursor, auto-wrap/feed
-  - `apply_escape_sequence()` - Process ANSI commands (move, color, erase)
-  - `take_dirty_rows()` - Extract and clear dirty row tracking for efficient updates
-  - Scrollback buffer (max 10,000 lines) for terminal history
+**VTE Parser Integration:**
+- Purpose: Parse arbitrary byte stream into structured escape sequences
+- Examples: `vte::Parser::new()` in `src-tauri/src/terminal.rs`, `Perform` trait for handling sequences
+- Pattern: Streaming parser - accepts bytes incrementally via `parser.advance(&mut performer, bytes)`
 
-**PtyManager (Rust):**
-- Purpose: OS-level pseudo-terminal abstraction
-- Examples: `src-tauri/src/pty_manager.rs`
-- Pattern: Wraps `portable_pty` crate, owns reader thread and crossbeam channel
-- Key responsibility: Background thread continuously reads PTY output into bounded channel
-- Isolation: Each terminal instance has independent PTY, shell process
+**Dirty Row Tracking:**
+- Purpose: Optimize updates by only sending changed rows to frontend
+- Examples: `src-tauri/src/screen.rs::Screen::dirty_rows`, `take_dirty_rows()`
+- Pattern: Boolean vector marking which rows changed. Taken after each process() call, reset on read.
 
-**KeyboardHandler (TypeScript):**
-- Purpose: Keyboard event to terminal escape sequence translation
-- Examples: `src/keyboard.ts`
-- Pattern: Pure function-based with switch statements for key mapping
-- Handles: Regular keys, arrow keys, function keys, control sequences, modifiers
-- Special case: Meta/Cmd key combinations passed through OS (except paste)
+**Scrollback Management:**
+- Purpose: Preserve terminal history when lines scroll off top of screen
+- Examples: `src-tauri/src/screen.rs::Screen::scrollback`, `take_new_scrollback()`
+- Pattern: Circular buffer capped at 10,000 lines. Trimmed on overflow. Separate from live screen.
+
+**Channel-Based Streaming:**
+- Purpose: Event-driven updates instead of polling
+- Examples: `Channel<TerminalOutput>` in Tauri, `crossbeam_channel` for PTY I/O
+- Pattern: Fire-and-forget. Backend sends when updates exist, frontend receives asynchronously.
 
 ## Entry Points
 
-**Backend (Rust):**
+**Desktop Application Launch:**
 - Location: `src-tauri/src/main.rs`
-- Triggers: Application launch
-- Responsibilities:
-  - Initialize Tauri builder
-  - Register Tauri command handlers
-  - Apply macOS vibrancy effect
-  - Setup logging with `tracing_subscriber`
+- Triggers: User opens app
+- Responsibilities: Call `lib::run()` to initialize Tauri builder
 
-**Frontend (TypeScript):**
-- Location: `src/main.ts`
-- Triggers: `DOMContentLoaded` event
-- Responsibilities:
-  - Setup window controls (minimize, maximize, close buttons)
-  - Initialize terminal with `create_terminal` command
-  - Start update polling loop
-  - Setup keyboard and resize event listeners
-  - Cleanup on page unload
+**Tauri App Initialization:**
+- Location: `src-tauri/src/lib.rs`
+- Triggers: Desktop app startup
+- Responsibilities: Initialize logging, register commands, set up plugins (shell, liquid glass), start event loop
 
-**HTML Entry Point:**
-- Location: `index.html`
-- Contains: Canvas, overlay div, titlebar, and app container structure
-- Script: Loads `/src/main.ts` as ES module
+**Frontend Initialization:**
+- Location: `src/main.ts::DOMContentLoaded`
+- Triggers: HTML loaded in WebView
+- Responsibilities: Apply liquid glass effect, set up window controls, create terminal, start streaming
+
+**Terminal Creation:**
+- Location: `src/main.ts::initTerminal()`
+- Triggers: Frontend initialization
+- Responsibilities: Call `create_terminal` command (spawns PTY + terminal emulator), initialize renderer
+
+**Update Stream:**
+- Location: `src/main.ts::startTerminalStream()`
+- Triggers: Terminal created successfully
+- Responsibilities: Set up Channel listener, start receiving `TerminalOutput` events
 
 ## Error Handling
 
-**Strategy:** Two-tier error handling with Rust Result propagation and TypeScript console logging
+**Strategy:** Typed errors with string messages. Frontend logs errors, continues operation.
 
 **Patterns:**
 
-**Backend (Rust):**
-- Custom `PtyError` enum with `thiserror` derive for ergonomic error conversion
-- Error types: `OpenFailed`, `SpawnFailed`, `CloneFailed`, `WriteFailed`, `ResizeFailed`
-- Commands return `Result<T, TerminalError>` serialized to JSON
-- Errors logged via `tracing::error!()` and propagated to frontend
-
-**Frontend (TypeScript):**
-- Terminal commands wrapped in try-catch blocks
-- Errors logged to console: `console.error('Detailed context:', error)`
-- No UI error dialogs currently - silent failures with console logging
-- Fatal errors: Terminal initialization failure prevents interactive use
-- Polling errors: Individual update failures don't crash loop (caught and logged)
+- **PTY Errors** (`src-tauri/src/pty_manager.rs`): `PtyError::OpenFailed`, `SpawnFailed`, `WriteFailed` - propagate to command layer
+- **Command Layer** (`src-tauri/src/commands.rs`): Convert all errors to `TerminalError` with message string, return `Result<T, TerminalError>`
+- **Frontend Errors** (`src/main.ts`): Wrapped in try/catch, logged to console, user continues (no crash)
+- **Channel Errors**: Stream termination checked via `output.send().is_err()` (silent disconnection)
 
 ## Cross-Cutting Concerns
 
-**Logging:**
-- Backend: `tracing` crate with `EnvFilter` from environment (RUST_LOG)
-- Frontend: Browser console (`console.log`, `console.error`)
-- Unhandled sequences: `tracing::trace!("Unhandled CSI: ...")` for debugging
+**Logging:** Configured via `tracing` crate with `EnvFilter` (set via `RUST_LOG` env var). Default logs to stderr.
 
-**Validation:**
-- Backend: PTY size bounds checked (min 80x24 from frontend calculation)
-- Frontend: Terminal ID null-checks before operations
-- Cursor bounds: Clamped to grid size on resize and move operations
-- Cell grid resizing: Preserves existing content, fills new space with defaults
+**Validation:** Minimal. PTY size validated in `PtyManager::new()`. Screen resize bounds checked. No UI validation layer.
 
-**Authentication:**
-- Not applicable - desktop application, no authentication layer
+**Authentication:** None. Single-user local PTY. No auth needed.
 
-**Resource Management:**
-- PTY: Managed by `PtyManager`, reader thread runs until EOF
-- WebView: Closed via `currentWindow.close()` in titlebar
-- Memory: Screen scrollback limited to 10,000 lines
-- Timers: Update loop uses `requestAnimationFrame` (browser managed)
-- Cleanup: Window beforeunload cancels animation frame and closes terminal via IPC
+**Clipboard:** Paste support via DOM `paste` event with bracketed paste mode awareness (`keyboard.ts::setupKeyboardHandler`).
 
-**Keyboard Input:**
-- Single focus target: `document.body` always receives focus
-- Click anywhere in app returns focus to body
-- Keyboard capture: `keydown` event listener intercepts all input
-- Paste handling: Special handling for clipboard data via `paste` event
+**Window Management:** OS-level via Tauri window API in `main.ts::setupWindowControls()` (minimize, maximize, close).
+
+**Device Scaling:** High-DPI support via `devicePixelRatio` in renderer - canvas scaled internally, CSS size separate.
 
 ---
 
-*Architecture analysis: 2026-01-24*
+*Architecture analysis: 2026-01-25*

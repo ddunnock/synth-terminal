@@ -1,241 +1,245 @@
 # Codebase Concerns
 
-**Analysis Date:** 2026-01-24
+**Analysis Date:** 2025-01-25
 
 ## Tech Debt
 
-**Cursor Positioning Not Implemented:**
-- Issue: Save/restore cursor position (ESC 7 and ESC 8 sequences) are TODO stubs
-- Files: `src-tauri/src/terminal.rs` (lines 177-182)
-- Impact: Applications relying on cursor save/restore will not display correctly
-- Fix approach: Implement cursor state stack in Screen struct to save/restore (x, y, style, visibility)
+**Missing Error Recovery:**
+- Issue: Critical unwrap() call in Tauri app startup with no graceful fallback
+- Files: `src-tauri/src/lib.rs:41`
+- Impact: Any Tauri builder failure causes panic with unhelpful error message
+- Fix approach: Wrap tauri builder in Result, implement error logging before exit, provide diagnostic output
 
-**Incomplete Scrolling Region Implementation:**
-- Issue: CSI 'r' (Set Scrolling Region) is not implemented, just marked as simplified
-- Files: `src-tauri/src/terminal.rs` (line 160)
-- Impact: Full-screen applications using alternate screen buffers may not render correctly
-- Fix approach: Add scroll_top and scroll_bottom fields to Screen, track current scroll region, adjust line_feed behavior
+**Hardcoded Shell Fallback:**
+- Issue: PTY manager defaults to `/bin/zsh` without checking if shell exists
+- Files: `src-tauri/src/pty_manager.rs:40`
+- Impact: Terminal fails silently on systems without zsh, leaving users confused
+- Fix approach: Check shell existence, fall back to `/bin/sh`, return error if no shell available
 
-**No Alternate Screen Buffer:**
-- Issue: Terminal doesn't support alternate screen buffer mode (CSI ? 1049)
-- Files: `src-tauri/src/terminal.rs`, `src-tauri/src/screen.rs`
-- Impact: Full-screen applications (vim, less, top) cannot switch between normal and alternate buffers, losing history
-- Fix approach: Implement Screen::alternate_buffer mode with swap between primary and alternate, handle CSI ?1049 h/l
+**Canvas Rendering Without Cleanup Guarantee:**
+- Issue: Animation frame loop continues indefinitely if destroy() is not called
+- Files: `src/renderer.ts:539-546`
+- Impact: Memory leaks if terminal closes abruptly or destroy() is unreachable
+- Fix approach: Implement WeakRef wrapper, auto-cleanup in window unload handler, add try/finally cleanup
 
-**Hard-coded Tab Width:**
-- Issue: Tab stop calculation uses fixed 8-character width, not customizable
-- Files: `src-tauri/src/screen.rs` (line 221)
-- Impact: Applications expecting different tab widths will have misaligned output
-- Fix approach: Add configurable tab_width field to Screen, allow VT sequences to customize
-
-**Keyboard Input Does Not Support Multiple Mod Keys:**
-- Issue: Ctrl+Shift combinations not fully handled in keyboard translation
-- Files: `src/keyboard.ts` (lines 40-72)
-- Impact: Some shell shortcuts (Ctrl+Shift+V for paste on some terminals) won't work
-- Fix approach: Extend translateKeyEvent to handle all modKey combinations, verify against xterm key codes
-
-**No Proper Bell/Audio Support:**
-- Issue: BEL character (0x07) is silently ignored
-- Files: `src-tauri/src/terminal.rs` (line 55)
-- Impact: Applications signaling completion or errors with bell will be silent
-- Fix approach: Emit Tauri event to frontend, play audio or show visual notification
+**Double-Locking in Screen Updates:**
+- Issue: get_screen_update acquires terminal lock multiple times in sequence
+- Files: `src-tauri/src/commands.rs:147-148`, repeated calls to `.lock()`
+- Impact: Contention on busy terminals, brief latency spikes in UI responsiveness
+- Fix approach: Acquire lock once, extract all needed state in single lock scope
 
 ## Known Bugs
 
-**Possible Terminal ID Leakage:**
-- Symptoms: Closed terminals may not be properly cleaned up, accumulating memory
-- Files: `src-tauri/src/commands.rs` (line 164)
-- Trigger: Create and close many terminals rapidly
-- Workaround: Terminal processes are dropped when HashMap entry is removed, but PTY reader thread cleanup depends on Drop
-- Current state: PTY reader thread stores reference to sender, should terminate on channel close, but no explicit cleanup signal
+**Font Measurement Fallback Silently Used:**
+- Symptoms: Console warning "Font measurement failed, using fallback" appears on startup
+- Files: `src/renderer.ts:252-254`
+- Trigger: Happens when ctx.measureText returns invalid width
+- Workaround: Manual refresh of page resets font context
+- Root cause: Font not loaded before measurement attempt - race condition with font loading
 
-**Character Width Calculation May Fail:**
-- Symptoms: Wide characters (emoji, CJK) may not display with proper spacing
-- Files: `src/renderer.ts` (line 149), `src-tauri/src/screen.rs` (line 159)
-- Trigger: Paste or type emoji or CJK characters
-- Cause: Unicode width is approximated; not all combining characters handled
-- Fix: Add proper combining character support via unicode_width crate options
+**Scroll Region Validation Too Strict:**
+- Symptoms: Setting scroll regions with certain ANSI sequences fails silently
+- Files: `src-tauri/src/screen.rs:265-269`
+- Trigger: When `bottom <= top` or region is single row
+- Workaround: Application must set valid regions
+- Root cause: Validation checks `bottom > top` but spec allows single-row regions; also checks `bottom < self.rows` which fails for maximum valid values
 
-**Canvas and DOM Overlay Positioning Mismatch:**
-- Symptoms: Text may appear misaligned between cursor and DOM overlay
-- Files: `src/renderer.ts` (lines 157-167), `src/main.ts` (lines 66-78)
-- Trigger: Window resize or font change
-- Cause: charWidth calculated from canvas context but positioning may drift with DPI scaling
-- Workaround: Set explicit line-height in CSS matching charHeight calculation
-
-**Rendering After Resize Is Out of Sync:**
-- Symptoms: After window resize, cursor position or text may lag
-- Files: `src/main.ts` (lines 135-146)
-- Trigger: Resize window rapidly
-- Cause: Resize debounce is 100ms but update loop runs at 60fps, can show old state
-- Fix: Use ResizeObserver instead of setTimeout-based debounce
+**Cursor Not Hidden When Scrolled:**
+- Symptoms: Cursor element remains visible in DOM when scrolling through history
+- Files: `src/renderer.ts:298-299`
+- Trigger: User scrolls up with mouse wheel
+- Workaround: Scroll back to bottom to see cursor
+- Root cause: Cursor visibility correctly set, but DOM element not removed - just hidden, accumulating in memory
 
 ## Security Considerations
 
-**Clipboard Data Not Sanitized:**
-- Risk: Malicious clipboard content could execute code or crash parser
-- Files: `src/keyboard.ts` (lines 31-37)
-- Current mitigation: Paste data is directly written to PTY stdin, which can execute commands
-- Recommendations: Consider adding warning for large paste operations, document that clipboard is trusted
+**No Input Validation on Paste Content:**
+- Risk: Malicious clipboard data (extremely long strings, control sequences) could overflow or crash terminal
+- Files: `src/keyboard.ts:44-58`
+- Current mitigation: Browser clipboard API is sandboxed, paste wrapped in paste mode sequences
+- Recommendations: Add length limit on paste (e.g., max 1MB), sanitize/escape control sequences before wrapping
 
-**Arbitrary Shell Execution:**
-- Risk: Terminal spawns shell without restrictions; user can run any command
-- Files: `src-tauri/src/pty_manager.rs` (lines 32-42)
-- Current mitigation: Only default shell is spawned; no shell injection possible from terminal content
-- Recommendations: If shell path becomes configurable, validate against allowed shells
+**PTY Command Execution Trusts Shell Binary:**
+- Risk: If SHELL env var is compromised, arbitrary code executes in spawned shell
+- Files: `src-tauri/src/pty_manager.rs:40, 42`
+- Current mitigation: Shell spawned with restricted environment (TERM, COLORTERM, LANG only)
+- Recommendations: Validate SHELL path (check if it's in /bin or /usr/bin), provide allowlist of approved shells
 
-**macOS Unsafe Cocoa API Usage:**
-- Risk: Unsafe Objective-C message sends could crash or misbehave on newer macOS
-- Files: `src-tauri/src/lib.rs` (lines 67-96)
-- Current mitigation: Only uses documented NSVisualEffectView APIs
-- Recommendations: Add checks for macOS version >= 10.15, wrap in feature flag, add error handling
+**Unvalidated Terminal Dimension Parameters:**
+- Risk: Frontend can request extremely large terminal (e.g., 1,000,000x1,000,000 columns)
+- Files: `src-tauri/src/commands.rs:67-70, 114-118`
+- Current mitigation: None - dimensions passed directly to PTY and screen
+- Recommendations: Clamp cols to [80, 512] and rows to [24, 256], add size validation before allocation
 
-**No Validation of Terminal Dimensions:**
-- Risk: Extremely large dimensions could cause DoS (memory exhaustion)
-- Files: `src-tauri/src/commands.rs` (line 54), `src/main.ts` (line 74)
-- Current mitigation: No upper bounds on cols/rows
-- Recommendations: Add max dimensions (e.g., 500x500), validate in create_terminal and resize_terminal
+**No Rate Limiting on Keyboard Input:**
+- Risk: Malicious client sends thousands of keystrokes per second, starving backend
+- Files: `src-tauri/src/commands.rs:95-109`
+- Current mitigation: Tauri IPC has implicit rate limit (serialization overhead)
+- Recommendations: Add token bucket limiter on write_to_terminal, track per-terminal input rate
 
 ## Performance Bottlenecks
 
-**Full Grid Clone on Each Update:**
-- Problem: Every dirty row is cloned and serialized to send to frontend
-- Files: `src-tauri/src/screen.rs` (line 331), `src-tauri/src/commands.rs` (lines 150-151)
-- Cause: Vec<Vec<Cell>> clone is O(rows * cols) even for small changes
-- Improvement path: Use reference-counted cells (Rc<Cell>) or send only cell indices that changed
+**Entire Grid Clone on Each Frame:**
+- Problem: Dirty row tracking works, but applyUpdate rebuilds entire row arrays
+- Files: `src/renderer.ts:380-383`
+- Cause: `rowCells` is cloned wholesale into `this.cells[rowIndex]`
+- Improvement path: Use sparse updates - only modify changed cells within rows, batch DOM operations
 
-**DOM Overlay Completely Rebuilds Every Frame:**
-- Problem: innerHTML is cleared and rebuilt for all rows on every update
-- Files: `src/renderer.ts` (lines 218-224, 282-286)
-- Cause: No diffing between old and new DOM state
-- Improvement path: Only update dirty rows' DOM elements, reuse span elements instead of rebuild
+**Canvas Render on Every Animation Frame:**
+- Problem: Render loop executes 60fps even with no terminal updates
+- Files: `src/renderer.ts:208-211`
+- Cause: requestAnimationFrame callback always renders due to glow animation
+- Improvement path: Only render when state changes (dirty flag), throttle glow animation to 30fps for non-active window
 
-**requestAnimationFrame Loop Without Backpressure:**
-- Problem: Frontend polls backend continuously regardless of actual updates
-- Files: `src/main.ts` (lines 113-131)
-- Cause: No mechanism to throttle polling when no updates are available
-- Improvement path: Backend signals when updates available (event-based) instead of continuous polling
+**Scrollback Array Splice on Max Capacity:**
+- Problem: When scrollback hits max (10,000 lines), `splice(0, excess)` is O(n) operation
+- Files: `src/renderer.ts:400-404`, `src-tauri/src/screen.rs:221-223`
+- Cause: JavaScript array splice shifts all elements left
+- Improvement path: Use circular buffer or Ring data structure for O(1) capacity management
 
-**Scrollback Storage Unbounded:**
-- Problem: Scrollback can grow to 10,000 lines with full clones
-- Files: `src-tauri/src/screen.rs` (lines 99-120)
-- Cause: No limit to scrollback memory or compression
-- Improvement path: Implement circular buffer or LRU cache for scrollback, add configurable max size
+**String Allocation in PTY Read Loop:**
+- Problem: Each read creates new Vec<u8> from buffer slice
+- Files: `src-tauri/src/pty_manager.rs:81`
+- Cause: `buf[..n].to_vec()` allocates and copies
+- Improvement path: Use crossbeam bounded channel with pre-allocated buffers, reuse allocations
 
-**Cursor Blink Animation Runs on Every Frame:**
-- Problem: CSS animation creates continuous repaints even when content unchanged
-- Files: `src/styles.css` (lines 280-286)
-- Cause: Blinking cursor forces GPU to re-render every second
-- Improvement path: Use requestAnimationFrame for cursor blink, update only cursor element
+**Color Lookup Calculations Per Cell:**
+- Problem: getIndexedColor() recalculates RGB values for 256-color palette on every cell render
+- Files: `src/renderer.ts:47-67`
+- Cause: No caching of computed palette
+- Improvement path: Pre-compute 256-color palette as static array, use direct index lookup
 
 ## Fragile Areas
 
-**Terminal Parser State Machine:**
-- Files: `src-tauri/src/terminal.rs` (lines 88-166)
-- Why fragile: Extensive match statements on CSI parameters; missing handlers cause silent failures
-- Safe modification: Add logging for unhandled CSI sequences (already done), add tests for edge cases
-- Test coverage: No unit tests for CSI parsing; relying on integration tests only
+**Terminal State Machine with Borrow Checker Gymnastics:**
+- Files: `src-tauri/src/terminal.rs:102-130`
+- Why fragile: TerminalPerformer wrapper exists solely to work around borrow checker - vte crate's Perform trait requires exclusive self, but we need multiple borrows
+- Safe modification: Never call parser.advance() without constructing fresh TerminalPerformer; if vte crate API changes (uses different trait), entire performer pattern breaks
+- Test coverage: Minimal - only manual testing with TUI apps
 
-**Screen Buffer Bounds Checking:**
-- Files: `src-tauri/src/screen.rs` (lines 152-175, 227-232)
-- Why fragile: Cursor position is clamped after every operation; potential off-by-one errors
-- Safe modification: Add invariant checks that cursor always in bounds, write property-based tests
-- Test coverage: No tests for boundary conditions (cursor at edge, wide characters at edge)
+**Scroll Region with Overlapping Responsibilities:**
+- Files: `src-tauri/src/screen.rs:206-252`, `src-tauri/src/terminal.rs:474-490`
+- Why fragile: Scroll region logic split between screen (scroll_up/down) and terminal (IND/RI sequences); cursor movement in line_feed also respects region; any change to region bounds may break scrolling
+- Safe modification: Changes to scroll region must be tested with: basic DECSTBM, IND/RI at region edges, cursor at bottom of region during line_feed
+- Test coverage: Gaps - no tests for edge cases (region of 2 rows, cursor at exact boundary)
 
-**Keyboard Translation with Multiple Modifiers:**
-- Files: `src/keyboard.ts` (lines 40-147)
-- Why fragile: Complex nested conditionals for key combinations; easy to miss cases
-- Safe modification: Use lookup table for key combinations, add escape sequence tests against xterm
-- Test coverage: No unit tests; manual testing only
+**Canvas Animation Loop Without Error Boundaries:**
+- Files: `src/renderer.ts:193-217`
+- Why fragile: Any error in render() will silently stop animation (promise rejection not caught), terminal appears frozen to user
+- Safe modification: Wrap render() calls in try/catch, log errors to console, continue animation even on render failure
+- Test coverage: None - no error injection tests
 
-**Canvas/DOM Hybrid Rendering:**
-- Files: `src/renderer.ts` (lines 218-297)
-- Why fragile: Two rendering systems (canvas + DOM) must stay synchronized; glow logic complex
-- Safe modification: Consider pure DOM rendering to eliminate canvas sync issues, add visual regression tests
-- Test coverage: No tests; rendering verified manually only
+**Character Width Calculation with Unicode Assumption:**
+- Files: `src-tauri/src/screen.rs:176-198`
+- Why fragile: Uses unicode_width crate which returns 1 or 2 for width; code assumes width is always accurate, but emoji/wide chars can be 1, 2, or even variable
+- Safe modification: Cache character width computations, handle width=0 (combining chars), add explicit test for: regular chars, emoji, CJK, zero-width joiners
+- Test coverage: Minimal - no tests for wide character wrapping
 
 ## Scaling Limits
 
-**Terminal Instance Storage:**
-- Current capacity: No explicit limit on HashMap size in AppState
-- Limit: Could support thousands of terminals before memory becomes issue (each ~1MB for 80x24)
-- Scaling path: Add connection pooling or instance limits, implement cleanup for long-idle terminals
+**Fixed Scrollback Buffer Size:**
+- Current capacity: 10,000 lines hardcoded
+- Limit: On heavy terminal use (e.g., compilation logs), scrollback fills in ~10-15 minutes, oldest history lost
+- Scaling path: Make configurable, implement adaptive limit based on available memory, use file-backed history on disk
 
-**PTY Buffer Size:**
-- Current capacity: 8KB read buffer, 1000-item bounded channel
-- Limit: ~8MB max buffered data before backpressure slows output
-- Scaling path: Increase buffer sizes if supporting high-throughput applications, add metrics
+**Memory Growth with Dual Screen Buffers:**
+- Current capacity: 2 full screens + 10k scrollback lines = ~3-4MB per terminal at 80x24
+- Limit: Opening 10+ terminals in app causes noticeable memory growth; 100x100 terminal = 20+MB for buffers alone
+- Scaling path: Compress scrollback with zstd, use sparse grid representation (only store non-empty cells), implement virtual scrolling
 
-**Scrollback Storage:**
-- Current capacity: 10,000 lines × 80 cols × ~100 bytes per cell = ~80MB
-- Limit: High memory usage for long-running sessions
-- Scaling path: Compress old scrollback, implement disk-based storage, add configurable retention
+**Single-Threaded Tokio Spawn for Each Terminal:**
+- Current capacity: Reasonably handles 5-10 concurrent terminals
+- Limit: Each stream_terminal spawns an async task; many tasks + contention on AppState mutex causes latency spikes
+- Scaling path: Use task pool with bounded queue, add backpressure on channel, implement async lock timeout
+
+**Canvas Rendering Resolution with DPR:**
+- Current capacity: Works fine up to 2x pixel ratio; 3x or 4x causes 4-16x memory increase for canvas buffers
+- Limit: Very high-DPI displays (5K monitors) or extreme zoom causes browser lag
+- Scaling path: Implement offscreen canvas pool, only render visible region, use WebGL for high-DPR
 
 ## Dependencies at Risk
 
-**vte Crate (0.13):**
-- Risk: Terminal parser is from Alacritty project; updates may introduce compatibility changes
-- Impact: Unhandled escape sequences could break on updates
-- Migration plan: Monitor vte releases, add integration tests for common apps (vim, less, htop)
+**VTE Crate (0.15.0) - Niche Maintenance:**
+- Risk: VTE is used by Alacritty but has minimal releases; breaking changes in parser could require full rewrite
+- Impact: Terminal escape sequence parsing breaks with new ANSI sequences (e.g., hyperlink support)
+- Migration plan: Switch to windowseat/vte (fork) or porting_pty's built-in parser if vte abandoned
 
-**portable-pty Crate (0.8):**
-- Risk: Cross-platform PTY abstraction; platform-specific bugs possible
-- Impact: Shell spawning could fail on new OS versions
-- Migration plan: Test on new macOS/OS versions before release, have fallback shell paths
+**Portable-PTY (0.9.0) - Platform-Specific Code:**
+- Risk: Only Windows/macOS/Linux support; uses platform-specific system calls; bugs in PTY spawn can cause hangs
+- Impact: Terminal creation fails on unsupported platforms or if platform APIs change (especially on macOS)
+- Migration plan: Use built-in PTY libraries (libc on Unix, CreatePseudoConsole on Windows) if portable-pty becomes unmaintained
 
-**Tauri 2:**
-- Risk: Desktop framework updates could break IPC or native integration
-- Impact: Commands may fail, macOS vibrancy effect may break
-- Migration plan: Pin Tauri version, test on each new Tauri release
+**Tauri 2.9.5 - Rapid Release Cycle:**
+- Risk: Major versions every ~6 months; IPC API (Channel) may change or be deprecated
+- Impact: Channel-based streaming could break in Tauri 3.x, requiring frontend/backend rewrite
+- Migration plan: Avoid using bleeding-edge Tauri features; stick to stable IPC (invoke, events); test against next major version early
 
 ## Missing Critical Features
 
-**No Search in Scrollback:**
-- Problem: Users cannot find text in terminal history
-- Blocks: Copy-paste workflow for finding command results
-- Workaround: Scroll manually through history, or pipe output to file
+**No Mouse Support:**
+- Problem: Terminal doesn't respond to mouse clicks, right-clicks, or selections; makes apps like htop unusable
+- Blocks: Running TUI tools that require mouse input (selection, navigation)
 
-**No Session Persistence:**
-- Problem: Terminal contents and history lost on application close
-- Blocks: Long-running workflows, terminal recovery
-- Workaround: Use tmux/screen inside terminal
+**No Sixel/iTerm2 Image Protocol:**
+- Problem: Terminal cannot display images; image-heavy CLI tools don't work
+- Blocks: Running kitty, iTerm2, or tools that output inline images
 
-**No Configuration UI or Settings:**
-- Problem: All settings (colors, fonts, keybindings) require code changes
-- Blocks: User customization, first-time user experience
-- Workaround: Manual CSS and TS file edits
+**No URL Hyperlink Support (OSC 8):**
+- Problem: Applications can't create clickable links in terminal output
+- Blocks: Modern CLI tools that use hyperlink sequences to provide interactive elements
 
-**No Copy/Select Support:**
-- Problem: Cannot select and copy text from terminal
-- Blocks: Common terminal workflow
-- Workaround: Use cmd+c after text highlighted (not implemented)
+**No Clipboard Copy/Paste with Visual Selection:**
+- Problem: Text selection on canvas for copy not implemented; only paste works
+- Blocks: Copying terminal output (users must manually select text)
+
+**No Configuration File or Settings UI:**
+- Problem: Font, colors, scrollback size all hardcoded; no way to customize
+- Blocks: Users can't adapt terminal to their preferences
 
 ## Test Coverage Gaps
 
-**No Unit Tests for Terminal Parser:**
-- What's not tested: CSI sequence parsing, SGR attribute handling, edge cases
-- Files: `src-tauri/src/terminal.rs`, `src-tauri/src/screen.rs`
-- Risk: Regression in escape sequence handling goes undetected
-- Priority: High (Parser is complex state machine)
+**Untested: ANSI Color Edge Cases:**
+- What's not tested: 256-color palette wraparound, RGB color values with 0-255 range, color reset behavior
+- Files: `src-tauri/src/terminal.rs:219-301`, `src/renderer.ts:47-108`
+- Risk: Color rendering glitches on certain escape sequences go unnoticed
+- Priority: Medium
 
-**No Tests for PTY Integration:**
-- What's not tested: Shell spawning, output reading, write operations, resizing
+**Untested: Wide Character Handling:**
+- What's not tested: Emoji rendering with width=2, combining characters, CJK characters with cursor placement
+- Files: `src-tauri/src/screen.rs:175-198`
+- Risk: UI corruption when wide characters wrap or cursor lands on wide char boundary
+- Priority: Medium
+
+**Untested: PTY Failure Scenarios:**
+- What's not tested: Shell not found, PTY open fails, read loop gets I/O error, channel disconnection
 - Files: `src-tauri/src/pty_manager.rs`
-- Risk: Platform-specific PTY issues only discovered on user systems
-- Priority: High (Core infrastructure)
+- Risk: Silent failures or panics in edge cases
+- Priority: High
 
-**No Frontend Tests:**
-- What's not tested: Keyboard input translation, DOM rendering, update synchronization
-- Files: `src/keyboard.ts`, `src/renderer.ts`, `src/main.ts`
-- Risk: UI regressions, keyboard mapping issues
-- Priority: Medium (Visual feedback catches most issues)
+**Untested: Large Input Processing:**
+- What's not tested: Pasting 100KB text, rapid keystrokes, burst of PTY output while processing input
+- Files: `src-tauri/src/commands.rs`, `src/keyboard.ts`
+- Risk: Memory spikes, dropped input, race conditions in buffering
+- Priority: High
 
-**No Integration Tests:**
-- What's not tested: End-to-end terminal workflow (create → input → render → update)
-- Files: All
-- Risk: Architectural issues between frontend/backend integration
-- Priority: Medium (Manual testing covers basic flows)
+**Untested: Terminal Resize During Active Streaming:**
+- What's not tested: Resize while PTY output is flowing, resize with buffered channel data
+- Files: `src-tauri/src/commands.rs:114-129`, `src/renderer.ts:362-368`
+- Risk: Off-by-one errors in cell indices after resize, corrupted screen state
+- Priority: High
+
+**Untested: Scroll Region Boundary Conditions:**
+- What's not tested: Setting region to 1-1 (single row), region of 2 rows, IND/RI at region edge, cursor at region bottom
+- Files: `src-tauri/src/screen.rs:254-290`, `src-tauri/src/terminal.rs:434-450`, `src-tauri/src/terminal.rs:473-490`
+- Risk: Silent failures or incorrect scrolling behavior
+- Priority: Medium
+
+**Untested: Multiple Terminal Instances:**
+- What's not tested: Creating/destroying many terminals rapidly, state isolation between instances, AppState mutex contention
+- Files: `src-tauri/src/commands.rs:13-26`
+- Risk: Memory leaks, state corruption, id collision
+- Priority: Medium
 
 ---
 
-*Concerns audit: 2026-01-24*
+*Concerns audit: 2025-01-25*

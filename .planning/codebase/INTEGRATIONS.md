@@ -1,82 +1,83 @@
 # External Integrations
 
-**Analysis Date:** 2026-01-24
+**Analysis Date:** 2026-01-25
 
 ## APIs & External Services
 
-**System Integrations:**
-- Platform Shell Environment - Spawns system shell process
-  - Default: SHELL environment variable or /bin/zsh fallback
-  - Capabilities: Full shell access, command execution, environment variables
-  - Implementation: portable-pty spawns CommandBuilder with shell path
+**None configured**
+
+This project has no external API integrations. All functionality is self-contained within the desktop application.
 
 ## Data Storage
 
 **Databases:**
-- Not used - This is a terminal emulator application
+- Not applicable - no persistent data storage
 
 **File Storage:**
 - Local filesystem only
-  - Uses `dirs` crate for platform-specific config/cache locations
-  - No network-based file storage
+  - Shell home directory accessed via `dirs` crate (platform-specific paths)
+  - No cloud storage integration
 
 **Caching:**
-- None - Real-time terminal rendering, no persistent caching
-
-**Screen Buffer:**
-- In-memory only
-  - Scrollback buffer: configurable max_scrollback size
-  - Dirty tracking: Efficient updates via dirty_rows vector
-  - State: Held in AppState managed by Tauri
+- In-memory scrollback buffer only
+  - Maximum 10,000 lines stored in `TerminalRenderer.scrollback` (`src/renderer.ts`)
+  - No persistent caching
 
 ## Authentication & Identity
 
 **Auth Provider:**
-- None - Single-user desktop application
-- Shell environment inherits user context from system
-- No user/password authentication required
+- None - desktop application with no authentication
+
+**User Session:**
+- Native system shell process
+  - Shell selection: environment variable `SHELL`, defaults to `/bin/zsh`
+  - No login/logout mechanism (uses system credentials)
 
 ## Monitoring & Observability
 
 **Error Tracking:**
-- None detected
+- None - no external error reporting
 
 **Logs:**
-- Structured logging via tracing crate
-- Output: Console/stderr only
-- Levels: trace, debug, info, warn, error
-- Examples in codebase:
-  - `tracing::error!("PTY read error: {}", e)` in `src-tauri/src/pty_manager.rs:79`
-  - `tracing::trace!("Unhandled CSI: {:?} {:?} {}", ...)` in `src-tauri/src/terminal.rs:164`
+- Rust tracing infrastructure via `tracing` and `tracing-subscriber` crates
+  - Filtered by `RUST_LOG` environment variable
+  - Output to stderr (no persistent log files)
+- Browser console logging via `console.log()` / `console.error()`
+- No log aggregation or external services
 
 ## CI/CD & Deployment
 
 **Hosting:**
-- Desktop application (Tauri)
-- Platforms: macOS, Windows, Linux (configurable via tauri.conf.json)
-- Bundle targets: All platforms
+- None required - native application
+- Distributed as `.dmg` (macOS disk image) or `.app` bundle
+- No cloud deployment
 
 **CI Pipeline:**
 - Not detected in codebase
 
-**Build Process:**
-- Frontend: `pnpm build` → TypeScript compilation via tsc + Vite bundling
-- Backend: Cargo build with release optimizations
-- Pre-build: Frontend must be built before Tauri app packaging
+**Build Commands:**
+```bash
+pnpm dev        # Start Vite dev server + Tauri debug
+pnpm build      # TypeScript + Vite build
+pnpm tauri:dev  # Run Tauri app in development
+pnpm tauri:build # Build native application bundle
+```
 
 ## Environment Configuration
 
 **Required env vars:**
-- SHELL - System shell to spawn (optional, defaults to /bin/zsh)
-- TAURI_PLATFORM - Build target (set by Tauri build system)
-- TAURI_DEBUG - Debug mode flag (controls source maps and minification)
+- `SHELL` - Shell executable path (optional, defaults to `/bin/zsh`)
+- `RUST_LOG` - Logging level (optional, defaults to no logging)
 
-**Optional env vars:**
-- RUST_LOG - Tracing/logging level control (via tracing-subscriber EnvFilter)
+**Optional env vars (Vite/Tauri):**
+- `VITE_` prefix - Vite environment variables
+- `TAURI_` prefix - Tauri build configuration
+  - `TAURI_DEBUG` - Enable debug builds
+  - `TAURI_PLATFORM` - Target platform (windows/darwin/linux)
 
 **Secrets location:**
-- Not applicable - No API keys, credentials, or secrets in architecture
-- Application operates within user's shell context and permissions
+- No secrets management implemented
+- `tauri.conf.json` has `security.csp: null` (no content security policy)
 
 ## Webhooks & Callbacks
 
@@ -86,40 +87,48 @@
 **Outgoing:**
 - None
 
-## Platform-Specific Integrations
+## Operating System Integration
 
-**macOS:**
-- Cocoa framework integration (`cocoa 0.26`, `objc 0.2`)
-  - Uses `NSVisualEffectView` for glass/vibrancy blur effect
-  - Transparent window (`setOpaque_(NO)`)
-  - Ultra-dark material setting (NSVisualEffectMaterialUltraDark = 9)
-  - Implementation: `src-tauri/src/lib.rs:66-97`
+**macOS-specific:**
+- Native PTY via `portable-pty` crate (uses system `openpty`)
+- Vibrancy/glass effect via `tauri-plugin-liquid-glass` (Objective-C binding to macOS APIs)
+- Window decoration control via `tauri-plugin-liquid-glass`
+- Private API access enabled: `macos-private-api` feature in Tauri
 
-## IPC Communication
+**Shell Integration:**
+- System shell spawning via `tauri-plugin-shell` and `portable-pty`
+- Terminal emulation: VT100/xterm via `vte` crate (standard escape sequences)
+- PTY resize signaling via `SIGWINCH`
+- Bracketed paste mode support (CSI 200~ / CSI 201~)
 
-**Frontend ↔ Backend:**
-- Tauri command-based communication (`@tauri-apps/api/core::invoke`)
-- Serialization: Binary (MessagePack via rmp-serde) for performance
-- Commands defined in `src-tauri/src/commands.rs`:
-  - `create_terminal(cols: u16, rows: u16)` - Spawn PTY session
-  - `write_to_terminal(id: u32, data: String)` - Send keyboard input
-  - `resize_terminal(id: u32, cols: u16, rows: u16)` - Handle window resize
-  - `get_screen_update(id: u32)` - Poll for screen changes (60fps)
-  - `close_terminal(id: u32)` - Cleanup PTY session
+## IPC & Process Communication
+
+**Frontend-Backend:**
+- Tauri command invocation: `@tauri-apps/api/core::invoke()`
+- Bi-directional streaming via Tauri `Channel<TerminalOutput>`
+  - Command: `stream_terminal` - streams screen updates from backend to frontend
+  - Format: MessagePack binary (via `rmp-serde`) for performance
+  - Asynchronous event-driven (no polling)
+
+**Commands (RPC):**
+- `create_terminal` - Create new PTY + terminal instance
+- `write_to_terminal` - Send input (keyboard data) to shell
+- `resize_terminal` - Handle window resize
+- `stream_terminal` - Start update stream (bidirectional Channel)
+- `close_terminal` - Clean up PTY and terminal instance
+- `get_screen_update` - Fetch current screen state (not actively used, Channel API preferred)
 
 **State Management:**
-- AppState (in `src-tauri/src/commands.rs`) holds HashMap of TerminalInstance
-- Mutex-protected for thread-safe access (parking_lot::Mutex)
-- Terminal ID management for multi-tab support (ready for expansion)
+- Global `AppState` in Rust: `HashMap<u32, TerminalInstance>` managing all active terminals
+  - Identified by numeric ID assigned per session
+  - Thread-safe via `parking_lot::Mutex`
 
-## Window Management
+## Third-Party Integrations
 
-**Window Control:**
-- Tauri window API integration
-- Window controls: Close, Minimize, Maximize
-- Transparent window with custom titlebar
-- Resize debouncing (100ms) on window resize events
+**None**
+
+No third-party services (Sentry, Datadog, Firebase, Auth0, etc.) are integrated.
 
 ---
 
-*Integration audit: 2026-01-24*
+*Integration audit: 2026-01-25*

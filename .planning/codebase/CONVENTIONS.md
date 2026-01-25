@@ -1,170 +1,255 @@
 # Coding Conventions
 
-**Analysis Date:** 2026-01-24
+**Analysis Date:** 2026-01-25
 
 ## Naming Patterns
 
 **Files:**
-- Kebab-case for TypeScript modules: `keyboard.ts`, `renderer.ts`, `main.ts`
-- CSS files follow lowercase naming: `styles.css`
-- Rust modules use snake_case: `pty_manager.rs`, `commands.rs`, `screen.rs`
-- No index files currently used in TypeScript (flat structure)
+- TypeScript files: lowercase with hyphens (e.g., `keyboard.ts`, `renderer.ts`, `main.ts`)
+- Rust files: snake_case (e.g., `pty_manager.rs`, `screen.rs`, `terminal.rs`)
+- CSS files: lowercase (e.g., `styles.css`)
 
 **Functions:**
-- camelCase for TypeScript functions: `calculateDimensions()`, `initTerminal()`, `setupKeyboardHandler()`, `escapeHtml()`
-- camelCase for async functions: `handleResize()`, `pollUpdates()`, `createTerminal()`
-- Utility functions prefixed with action verbs: `setup*`, `handle*`, `calculate*`, `render*`, `get*`, `write*`
-- Private methods in classes use camelCase with leading underscore: `_renderFullScreen()`, `_createEmptyGrid()`, `_measureFont()`
+- TypeScript: camelCase (e.g., `calculateDimensions`, `initTerminal`, `handleResize`, `setupKeyboardHandler`, `translateKeyEvent`)
+- Rust: snake_case (e.g., `create_terminal`, `write_to_terminal`, `resize_terminal`, `stream_terminal`, `get_full_state`)
+- Private functions/methods: prefixed with underscore (e.g., `_startGlowAnimation`, `_setupScrollHandler`)
 
 **Variables:**
-- camelCase for local variables and parameters: `terminalId`, `renderer`, `updateInterval`, `cols`, `rows`, `charWidth`, `charHeight`
-- Global state variables explicitly declared: `let terminalId: number | null = null;`
-- Loop counters use single letters: `x`, `y`, `i`
-- Event parameters match handler pattern: `(event: KeyboardEvent)`, `(data: string)`, `(update: ScreenUpdate)`
-- Color and style objects use descriptive names: `fgColor`, `bgColor`, `classes`, `rowHtml`, `rowDiv`
+- TypeScript: camelCase (e.g., `terminalId`, `streamChannel`, `cursorX`, `glowPhase`)
+- Rust: snake_case (e.g., `cols`, `rows`, `cursor_x`, `cursor_y`, `bracketed_paste_mode`)
+- Constants: UPPER_SNAKE_CASE in both (e.g., `MAX_SCROLLBACK` in TypeScript as `maxScrollback` property)
 
 **Types:**
-- PascalCase for interface names: `Cell`, `CellStyle`, `Color`, `NamedColor`, `ScreenState`, `ScreenUpdate`, `CreateTerminalResponse`, `AppState`
-- Union types for discriminated variants: `Color = | { Named: NamedColor } | { Indexed: number } | { Rgb: [number, number, number] }`
-- Type names reflect their purpose: `NamedColor`, `CellStyle`, `ScreenState`
-- Interfaces document structure clearly with JSDoc comments above types
+- TypeScript interfaces: PascalCase (e.g., `Cell`, `CellStyle`, `ScreenState`, `ScreenUpdate`, `TerminalOutput`)
+- Rust structs: PascalCase (e.g., `Terminal`, `Screen`, `Cell`, `CellStyle`, `Color`)
+- Rust enums: PascalCase variants (e.g., `Named`, `Indexed`, `Rgb` in Color enum)
 
-**Constants:**
-- UPPERCASE for constants: `COLORS`, but inside objects use camelCase keys
-- Color palette stored in UPPERCASE `COLORS` record with PascalCase keys matching type names
-- CSS variables use kebab-case: `--bg-primary`, `--neon-pink`, `--glow-lg`
-- Class names use kebab-case: `cell`, `cell-bold`, `glow-keyword`, `titlebar-btn`
-- CSS class names are semantic, prefixed with intent: `glow-*` for effects, `cell-*` for cell styles, `titlebar-*` for title bar
+**Classes:**
+- PascalCase (e.g., `TerminalRenderer`)
+- Private properties: `private` keyword with camelCase (e.g., `private canvas`, `private ctx`, `private cols`)
 
 ## Code Style
 
 **Formatting:**
-- TypeScript config enforces strict mode with no unused variables (`"noUnusedLocals": true`, `"noUnusedParameters": true`)
-- Target ES2020 with ESNext modules
-- No formatter explicitly configured (Prettier not in use)
-- Indentation appears to be 2 spaces based on source files
-- Line length not enforced (vite.config.ts shows some long lines at ~90 chars)
+- TypeScript/JavaScript: No explicit formatter configured in package.json (no Prettier/ESLint)
+- Line length: Adheres to ~80-100 character lines in comments and code
+- Indentation: 2 spaces (standard TypeScript/JavaScript convention)
+- No semicolons enforced, but present in existing code
 
 **Linting:**
-- No ESLint configuration present
-- TypeScript compiler provides strictness: `"strict": true`
-- No null assertion without context: `canvas.getContext('2d')!` used only when safe
-- Fallthrough cases prevented: `"noFallthroughCasesInSwitch": true`
+- TypeScript strict mode enabled in `tsconfig.json`:
+  - `"strict": true` - All strict type checking options enabled
+  - `"noUnusedLocals": true` - Error on unused local variables
+  - `"noUnusedParameters": true` - Error on unused function parameters
+  - `"noFallthroughCasesInSwitch": true` - Error on switch fallthrough
 
-**Classes:**
-- TypeScript class pattern used for `TerminalRenderer`
-- Private fields declared with explicit types
-- Constructor initializes all fields
-- Methods organized: constructor, initialization, public methods, private methods
-- No inheritance used (composition through injection)
+**Rust:**
+- Standard Rust conventions (snake_case for functions/variables, PascalCase for types)
+- Module documentation with `//!` style comments for module-level docs
+- Doc comments with `///` for public items
 
 ## Import Organization
 
-**Order:**
-1. External library imports from packages: `import { invoke } from '@tauri-apps/api/core'`
-2. Type/interface imports: `import type { Cell, CellStyle, Color, ... } from './main'`
-3. Local module imports: `import { TerminalRenderer } from './renderer'`, `import { setupKeyboardHandler } from './keyboard'`
-4. Constants and utilities: `const COLORS: Record<NamedColor, string> = { ... }`
+**Order (TypeScript):**
+1. CSS imports (e.g., `import './styles.css'`)
+2. External library imports (e.g., `@tauri-apps/api`, `tauri-plugin-liquid-glass-api`)
+3. Internal module imports (e.g., `from './renderer'`, `from './keyboard'`)
+4. Type imports (e.g., `import type { Cell, Color } from './main'`)
+
+**Examples from codebase:**
+```typescript
+// main.ts order
+import './styles.css';
+import { invoke, Channel } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { setLiquidGlassEffect } from 'tauri-plugin-liquid-glass-api';
+import { TerminalRenderer } from './renderer';
+import { setupKeyboardHandler, setBracketedPasteMode } from './keyboard';
+```
+
+```typescript
+// renderer.ts - type import separated
+import type { Cell, Color, NamedColor, ScreenState, ScreenUpdate } from './main';
+```
 
 **Path Aliases:**
-- Relative imports only: `./main`, `./renderer`, `./keyboard`
-- No path aliases configured in tsconfig.json
-- Deep nesting not used (flat src directory structure)
-
-**Export Patterns:**
-- Named exports for functions: `export function setupKeyboardHandler(...)`
-- Named exports for classes: `export class TerminalRenderer`
-- Type exports explicit: `export type { Cell, CellStyle, Color, ... }`
-- No default exports used
+- No path aliases configured; relative imports used throughout
 
 ## Error Handling
 
 **Patterns:**
-- Try-catch blocks around async Tauri invocations: `try { ... } catch (error) { console.error(...) }`
-- Error logging to console only: `console.error('Failed to create terminal:', error)`
-- No custom error classes (errors logged as-is)
-- Null checks before operations: `if (terminalId === null || renderer === null) return`
-- Optional chaining for DOM queries: `document.querySelector('.titlebar-btn.close')?.addEventListener(...)`
+- TypeScript async operations use try/catch blocks:
+  ```typescript
+  try {
+    const response = await invoke<CreateTerminalResponse>('create_terminal', { cols, rows });
+    // success handling
+  } catch (error) {
+    console.error('Failed to create terminal:', error);
+  }
+  ```
 
-**Null Safety:**
-- Explicit null checks required before accessing potentially null values
-- Non-null assertions (`!`) used only when guaranteed safe by context
-- Functions return early on error/null conditions
-- State checks (terminalId !== null) prevent operations on uninitialized state
+- Null/undefined checks before operations:
+  ```typescript
+  if (terminalId === null || renderer === null) return;
+  if (!this.cursorElement) return;
+  ```
+
+- Result pattern in Rust (no exceptions):
+  ```rust
+  pub fn new(cols: u16, rows: u16) -> Result<Self, PtyError>
+  ```
 
 ## Logging
 
-**Framework:** console methods (console.log, console.error)
+**Framework:** `console` methods in TypeScript
 
 **Patterns:**
-- Info-level logs on successful initialization: `console.log('Terminal initialized:', terminalId)`
-- Error-level logs on failures: `console.error('Failed to create terminal:', error)`
-- No structured logging or log levels
-- Limited logging - only critical events and errors
+- `console.log()` for informational messages: `console.log('Terminal initialized:', terminalId)`
+- `console.error()` for error messages: `console.error('Failed to create terminal:', error)`
+- `console.warn()` for warnings: `console.warn('Liquid glass not available:', error)`
+
+**Rust:**
+- Uses `tracing_subscriber` with `tracing` crate for structured logging
+- Initialized in `lib.rs`: `tracing_subscriber::registry()...init()`
+- Log level controlled via `EnvFilter::from_default_env()`
 
 ## Comments
 
 **When to Comment:**
-- File-level documentation at top of module: `/** * Synthwave Terminal - Main Entry Point */`
-- Architecture notes in lib files: `//! Architecture: ...`
-- Complex logic explained inline: `// Approximate character size (will be refined by renderer)`
-- Why more than what: `// Aim for 60fps` explains intent
+- Explain "why" not "what" - code should be self-documenting
+- Complex calculations or non-obvious logic (e.g., terminal dimension calculations)
+- Design decisions and architecture notes (e.g., multi-pass canvas rendering, dual screen buffers)
+- External references and standards (e.g., VT100 escape sequences, ANSI standards)
+- Implementation notes for future maintainers (e.g., "workaround for X reason")
+
+**Examples:**
+```typescript
+// Character size must match renderer (13px font = ~8px wide, 18px line height)
+const charWidth = 8;
+
+// Account for container padding (24px) and internal glow padding (40px = 20px each side)
+const cols = Math.floor((rect.width - 24 - 40) / charWidth);
+
+// Note: macOS dims vibrancy when window loses focus - this is expected behavior
+```
 
 **JSDoc/TSDoc:**
-- Function documentation above signatures in some cases
-- Types documented with comment above: `// Types matching Rust structs`
-- Not consistently applied across all functions
-- No type annotations in comments (TypeScript provides types)
+- Used for module-level documentation and complex functions
+- Example from `renderer.ts`:
+  ```typescript
+  /**
+   * Draw text with neon glow effect
+   * Uses shadow-only approach to keep text crisp
+   */
+  private drawGlowText(...)
+  ```
 
-**Inline Comments:**
-- Explain non-obvious calculations: `const charWidth = 8; // Approximate character size`
-- Mark special values: `return '\x1b'; // Escape` for escape sequences
-- Clarify platform-specific code: `#[cfg(target_os = "macos")]`
+- Rust style with `//!` for module docs and `///` for items:
+  ```rust
+  //! Terminal emulator - VT parser integration
+  //!
+  //! Parses ANSI escape sequences and updates the screen buffer.
+
+  /// Process input bytes from PTY
+  pub fn process(&mut self, bytes: &[u8]) {
+  ```
 
 ## Function Design
 
 **Size:**
-- Most functions 5-20 lines
-- Long functions with clear structure: `render()` at 75 lines is clearly organized
-- Functions have single responsibility
-- Utility functions are focused (e.g., `colorToCSS`, `shouldGlow`, `translateKeyEvent`)
+- Functions kept relatively small and focused
+- Largest functions: ~50 lines for complex rendering logic (`render()`, `drawGlowText()`)
+- Typical helper functions: 5-20 lines
 
 **Parameters:**
-- No function overloading
-- Type annotations required (TypeScript strict mode)
-- Consistent ordering: event parameters first, then options/state
-- Destructuring used in parameters: `const { key, ctrlKey, altKey, shiftKey, metaKey } = event`
+- TypeScript: Use destructured objects for multiple parameters:
+  ```typescript
+  function calculateDimensions(): { cols: number; rows: number }
+  ```
+
+- Rust: Type annotations required, parameters are explicit:
+  ```rust
+  pub async fn create_terminal(
+    state: State<'_, AppState>,
+    cols: u16,
+    rows: u16,
+  ) -> Result<CreateTerminalResponse, TerminalError>
+  ```
 
 **Return Values:**
-- Explicit return types on public functions
-- Async functions return Promise: `async function initTerminal()`
-- Void functions for effects: `function setupWindowControls()`
-- Functions return null to indicate no value: `ScreenUpdate | null`
-- Early returns for guards: `if (terminalId === null) return`
+- TypeScript: Explicit return types in async contexts:
+  ```typescript
+  async function initTerminal() { }
+  function calculateDimensions(): { cols: number; rows: number } { }
+  ```
+
+- Rust: Explicit Result/Option types:
+  ```rust
+  pub fn new(cols: u16, rows: u16) -> Result<Self, PtyError>
+  pub fn screen(&self) -> &Screen
+  ```
 
 ## Module Design
 
 **Exports:**
-- Single class per file: `TerminalRenderer` from `renderer.ts`
-- Setup functions exported: `setupKeyboardHandler` from `keyboard.ts`
-- Types exported alongside implementations
-- Constants exported implicitly (const is file-scoped)
+- TypeScript: Use named exports and explicit export statements:
+  ```typescript
+  export class TerminalRenderer { }
+  export function setupKeyboardHandler(onInput: InputCallback) { }
+  export type { Cell, CellStyle, Color, NamedColor, ScreenState, ScreenUpdate };
+  ```
+
+- Rust: Public items marked with `pub`, Re-exports in `lib.rs`:
+  ```rust
+  pub use pty_manager::PtyManager;
+  pub use terminal::Terminal;
+  pub use screen::{Screen, Cell, CellStyle};
+  ```
 
 **Barrel Files:**
-- Not used in this codebase (flat structure)
+- `lib.rs` acts as main barrel file, re-exporting key types and modules
+- No barrel files in TypeScript src directory; direct imports from modules
 
-**Dependency Direction:**
-- main.ts imports renderer and keyboard (main depends on components)
-- renderer imports types from main (types centralized)
-- keyboard stands alone (no internal dependencies)
-- No circular dependencies
+**Module Organization:**
+- One class/struct per file (TypeScript: `TerminalRenderer` in `renderer.ts`)
+- Related utilities in single file (TypeScript: keyboard handling and paste mode in `keyboard.ts`)
+- Rust modules separated by concern: `terminal.rs`, `screen.rs`, `pty_manager.rs`, `commands.rs`
 
-**Initialization Pattern:**
-- Setup functions called on DOMContentLoaded event
-- Classes initialized in setup functions
-- Global state declared at module level
-- Event listeners attached after DOM ready
+## Type System
+
+**TypeScript:**
+- Strict mode enforced (no implicit `any`)
+- Union types used for discriminated unions: `type Color = | { Named: NamedColor } | { Indexed: number } | { Rgb: [number, number, number] }`
+- Type aliases for complex types: `type NamedColor = 'Black' | 'Red' | ... | 'Background'`
+- Interface keyword for object shapes that may be implemented
+
+**Rust:**
+- Enums for discriminated unions: `pub enum Color { Named(NamedColor), Indexed(u8), Rgb(u8, u8, u8) }`
+- Structs for complex data with named fields
+- Pattern matching for working with enums and Options/Results
+
+## Property Access
+
+**TypeScript Classes:**
+- Properties declared as `private` before initialization:
+  ```typescript
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private cols: number;
+  ```
+
+- Properties with initial values:
+  ```typescript
+  private dpr: number;
+  private flickerOff: boolean = false;
+  private animationId: number | null = null;
+  ```
+
+**Rust:**
+- Fields public when needed by commands: `pub id: u32`, `pub message: String`
+- Private fields for internal state: `cols: usize`, `cells: Vec<Vec<Cell>>`
+- Getters/methods for controlled access: `pub fn screen(&self) -> &Screen`
 
 ---
 
-*Convention analysis: 2026-01-24*
+*Convention analysis: 2026-01-25*

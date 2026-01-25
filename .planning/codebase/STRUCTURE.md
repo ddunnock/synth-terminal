@@ -1,180 +1,191 @@
 # Codebase Structure
 
-**Analysis Date:** 2026-01-24
+**Analysis Date:** 2026-01-25
 
 ## Directory Layout
 
 ```
 synthwave-terminal/
-├── index.html                 # HTML entry point with app shell
-├── package.json              # Frontend dependencies (TypeScript, Vite)
-├── tsconfig.json             # TypeScript configuration
-├── vite.config.ts            # Vite build configuration
-├── src/                       # Frontend TypeScript source
-│   ├── main.ts              # Main entry point, terminal init, update loop
-│   ├── renderer.ts          # Canvas + DOM rendering engine
-│   ├── keyboard.ts          # Keyboard event translation
-│   └── styles.css           # Synthwave styling with glow effects
-├── src-tauri/                # Tauri backend (Rust)
-│   ├── Cargo.toml           # Rust dependencies
-│   ├── tauri.conf.json      # Tauri app configuration
-│   ├── src/
-│   │   ├── main.rs          # Tauri app entry point
-│   │   ├── lib.rs           # Tauri builder setup and vibrancy
-│   │   ├── commands.rs      # Tauri IPC command handlers
-│   │   ├── terminal.rs      # VT parser + emulator state machine
-│   │   ├── pty_manager.rs   # PTY creation and I/O management
-│   │   └── screen.rs        # Terminal grid buffer with dirty tracking
-│   ├── icons/               # App icons for different platforms
-│   └── gen/                  # Generated Tauri files (ignore)
-└── .planning/
-    └── codebase/             # This analysis (ARCHITECTURE.md, STRUCTURE.md, etc.)
+├── index.html                    # HTML entry point (Tauri WebView container)
+├── package.json                  # Frontend dependencies & scripts
+├── pnpm-lock.yaml                # Frontend lockfile
+├── tsconfig.json                 # TypeScript compiler config
+├── vite.config.ts                # Frontend build config
+├── README.md                      # Project documentation
+├── src/                           # Frontend TypeScript sources
+│   ├── main.ts                   # App initialization & lifecycle
+│   ├── renderer.ts               # Canvas rendering engine
+│   ├── keyboard.ts               # Input event handling
+│   └── styles.css                # Styling (glow effects, layout)
+├── src-tauri/                     # Tauri desktop app (Rust backend)
+│   ├── Cargo.toml                # Rust dependencies & config
+│   ├── Cargo.lock                # Rust lockfile
+│   ├── tauri.conf.json           # Tauri window & build config
+│   ├── build.rs                  # Build script
+│   ├── src/                       # Rust source
+│   │   ├── main.rs               # Tauri app entry point
+│   │   ├── lib.rs                # Library init & command registration
+│   │   ├── commands.rs           # Tauri IPC command handlers
+│   │   ├── terminal.rs           # VTE parser & screen buffer orchestration
+│   │   ├── screen.rs             # Screen grid state & dirty tracking
+│   │   └── pty_manager.rs        # PTY spawning & I/O management
+│   ├── gen/                       # Generated files (Tauri schema, ignore)
+│   ├── icons/                     # App icons (PNG, ICNS, ICO)
+│   └── capabilities/              # Tauri permission configs
+├── dist/                          # Built frontend (generated)
+├── node_modules/                  # Frontend dependencies (generated)
+└── .planning/                     # Planning & analysis docs
 ```
 
 ## Directory Purposes
 
-**`src/` - Frontend (TypeScript):**
-- Purpose: User interface, keyboard input handling, screen rendering
-- Contains: Application logic running in Tauri WebView
-- Key files: `main.ts` (orchestration), `renderer.ts` (visual output), `keyboard.ts` (input)
-- Compiled by: Vite to dist/ for inclusion in final app
+**`src/`**
+- Purpose: Frontend TypeScript source code
+- Contains: Application initialization, terminal rendering, keyboard input handling, styling
+- Key files: `main.ts` (entry), `renderer.ts` (drawing), `keyboard.ts` (input)
 
-**`src-tauri/src/` - Backend (Rust):**
-- Purpose: Terminal emulation, PTY management, ANSI parsing, system integration
-- Contains: High-performance core logic, shell integration, OS-level APIs
-- Key files: `terminal.rs` (parser), `screen.rs` (grid), `pty_manager.rs` (process I/O)
-- Compiled by: Cargo to native executable
+**`src-tauri/`**
+- Purpose: Rust backend (Tauri app framework)
+- Contains: PTY management, terminal emulation, state management, IPC commands
+- Key files: `lib.rs` (backend init), `terminal.rs` (parsing), `screen.rs` (state)
 
-**`src-tauri/icons/` - Application Branding:**
-- Purpose: Platform-specific application icons
-- Contains: Icon files for macOS, Windows, Linux (multiple resolutions)
-- Role: Used by OS for window chrome and dock/taskbar
+**`src-tauri/src/`**
+- Purpose: All Rust source code
+- Contains: Six modules handling PTY, parsing, screen state, and IPC
+- Key files: `main.rs` (entry point), `commands.rs` (IPC handlers)
+
+**`src-tauri/icons/`**
+- Purpose: Application icons for bundling
+- Contains: PNG (Linux), ICNS (macOS), ICO (Windows) at various sizes
+- Generated: No (committed source)
+
+**`dist/`**
+- Purpose: Compiled frontend (JavaScript bundle)
+- Generated: Yes (via `pnpm build` → Vite)
+- Committed: No (in .gitignore)
+
+**`node_modules/`**
+- Purpose: Frontend npm dependencies
+- Generated: Yes (via `pnpm install`)
+- Committed: No (in .gitignore)
 
 ## Key File Locations
 
 **Entry Points:**
 
-- `index.html` - Initial HTML structure, loads Vite bundle
-- `src/main.ts` - TypeScript application entry point (runs on DOMContentLoaded)
-- `src-tauri/src/main.rs` - Rust binary entry point (delegates to lib.rs)
-- `src-tauri/src/lib.rs` - Tauri builder initialization
+- `index.html` - HTML template loaded by Tauri WebView. Contains canvas element and script tag.
+- `src/main.ts` - Frontend initialization. Called via `<script type="module">`. Orchestrates app startup.
+- `src-tauri/src/main.rs` - Rust binary entry point. Calls `lib::run()`.
+- `src-tauri/src/lib.rs` - Backend library init. Builds Tauri app, registers commands, starts event loop.
 
 **Configuration:**
 
-- `package.json` - Frontend project metadata and dependencies
-- `tsconfig.json` - TypeScript compilation settings (strict mode enabled)
-- `vite.config.ts` - Frontend build configuration (dev server, build output)
-- `src-tauri/Cargo.toml` - Rust dependencies (portable_pty, vte, tauri, etc.)
-- `src-tauri/tauri.conf.json` - Tauri app metadata (name, window size, etc.)
+- `tsconfig.json` - TypeScript target ES2020, strict mode, no unused variables/parameters
+- `vite.config.ts` - Vite dev server (port 5173), build targets (safari13 for macOS, chrome105 for Windows)
+- `package.json` - Frontend scripts: `dev` (vite dev), `build` (tsc + vite), `tauri:dev`, `tauri:build`
+- `src-tauri/Cargo.toml` - Rust dependencies: tauri 2.9.5, vte 0.15, portable-pty 0.9, tokio 1.49
+- `src-tauri/tauri.conf.json` - Window size 900x600, transparent + no decorations, macOS private API enabled
 
 **Core Logic:**
 
-- `src-tauri/src/pty_manager.rs` - PTY spawn, keyboard input write, output read
-- `src-tauri/src/terminal.rs` - VT escape sequence parser, emulator state
-- `src-tauri/src/screen.rs` - Grid buffer, cursor, styling, dirty tracking
-- `src-tauri/src/commands.rs` - Tauri command handlers (IPC interface)
-
-**UI & Styling:**
-
-- `src/styles.css` - Synthwave theme colors, glow effects, layout
-- `src/renderer.ts` - Canvas rendering and DOM overlay for text
-- `src/keyboard.ts` - Keyboard event translation table
+- `src-tauri/src/pty_manager.rs` - Spawns shell via `portable_pty`, reader thread sends output via `crossbeam_channel`
+- `src-tauri/src/terminal.rs` - VTE parser loop, dual screen buffers (primary + alternate), applies escape sequences
+- `src-tauri/src/screen.rs` - Grid of Cells, dirty row tracking, scrollback buffer, cursor position/visibility
+- `src/renderer.ts` - Canvas 2D drawing, neon glow via shadowBlur, scrollback viewport, animation loop
+- `src/keyboard.ts` - KeyboardEvent → escape sequence translation, bracketed paste mode support
 
 **Testing:**
 
-- Not detected - no test files in repository
+- None found. No test files (`*.test.ts`, `*.spec.ts`, `*.test.rs`, `*.spec.rs`) in repository.
 
 ## Naming Conventions
 
 **Files:**
 
-- TypeScript: snake_case (e.g., `main.ts`, `keyboard.ts`, `pty_manager.rs`)
-- Rust: snake_case modules (e.g., `terminal.rs`, `screen.rs`)
-- CSS: kebab-case classes (e.g., `.cell-bold`, `.glow-keyword`)
-- HTML: kebab-case IDs (e.g., `#terminal-container`, `#titlebar`)
+- **Rust modules:** Lowercase with underscores: `pty_manager.rs`, `screen.rs`
+- **TypeScript:** Lowercase with dots for classification: `main.ts`, `renderer.ts`, `keyboard.ts`, `styles.css`
+- **HTML:** Root element: `index.html`
+- **Config:** UPPERCASE with dots: `Cargo.toml`, `tsconfig.json`, `vite.config.ts`, `tauri.conf.json`
 
 **Directories:**
 
-- Lowercase with hyphens: `src-tauri` (Tauri convention)
-- Standard names: `src`, `icons` (project structure)
+- **Source:** Lowercase, plural for collections: `src/`, `src-tauri/src/`
+- **Generated:** Plural or descriptive: `dist/`, `gen/`, `node_modules/`, `icons/`, `capabilities/`
 
-**TypeScript Classes:**
+**Functions & Methods:**
 
-- PascalCase: `TerminalRenderer`, `KeyboardHandler` (not a class, but function)
+- **Rust (backend):** snake_case: `create_terminal()`, `write_to_terminal()`, `read_loop()`, `active_screen_mut()`
+- **TypeScript (frontend):** camelCase: `calculateDimensions()`, `initTerminal()`, `startTerminalStream()`, `translateKeyEvent()`
 
-**Rust Structs & Enums:**
+**Types & Classes:**
 
-- PascalCase: `Terminal`, `Screen`, `PtyManager`, `Cell`, `CellStyle`
-- Enums: `Color`, `NamedColor`, `PtyError`
+- **Rust (backend):** PascalCase: `Terminal`, `Screen`, `PtyManager`, `TerminalOutput`, `CellStyle`
+- **TypeScript (frontend):** PascalCase: `TerminalRenderer`, `Cell`, `CellStyle`, `Color`, `ScreenState`
 
-**Functions/Methods:**
+**Constants:**
 
-- snake_case: `write_to_terminal()`, `get_screen_update()`, `render_full_screen()`
-
-**CSS Variables:**
-
-- kebab-case: `--neon-pink`, `--glow-md`, `--font-family`
+- **Rust:** UPPERCASE: `DEFAULT_SCROLLBACK_SIZE` (inferred, not found in code)
+- **TypeScript:** UPPERCASE or camelCase (in objects): `COLORS`, `GLOW_COLORS`
 
 ## Where to Add New Code
 
-**New Feature (Terminal Functionality):**
-- Backend emulation: `src-tauri/src/terminal.rs` - Add CSI/escape sequence handler
-- Screen buffer operation: `src-tauri/src/screen.rs` - Add method (e.g., `insert_line()`)
-- PTY interaction: `src-tauri/src/pty_manager.rs` - If requires new I/O handling
-- Frontend rendering: `src/renderer.ts` - If requires visual changes
-- Tests: No existing test structure (would go in `src/__tests__/` or `tests/` directories)
+**New Feature (Backend - Terminal Emulation):**
+- Primary code: `src-tauri/src/terminal.rs` - Add new `Perform` handler method in `TerminalPerformer`
+- Supporting state: `src-tauri/src/screen.rs` - Add new fields/methods to `Screen` if needed
+- Expose to frontend: `src-tauri/src/commands.rs` - Add field to `TerminalOutput` if new state must reach UI
 
-**New Component/UI Element:**
-- HTML structure: `index.html` - Add element with kebab-case ID
-- Styling: `src/styles.css` - Add CSS class and rules
-- JavaScript handling: `src/main.ts` - Add event listener or state management
-- Follow synthwave color palette from `:root` variables
+**New Feature (Frontend - Rendering):**
+- Primary code: `src/renderer.ts` - Add new drawing method to `TerminalRenderer` class
+- Styling: `src/styles.css` - Add CSS for new UI elements
+- Glow effects: `renderer.ts::drawGlowText()` handles all text rendering
 
-**New Tauri Command:**
-- Handler: `src-tauri/src/commands.rs` - Add `#[tauri::command]` function
-- Register: `src-tauri/src/lib.rs` - Add to `invoke_handler!` macro
-- Frontend call: `src/main.ts` - Add `invoke()` call with type safety
+**New Feature (Keyboard/Input):**
+- Primary code: `src/keyboard.ts::translateKeyEvent()` - Add new key binding logic
+- State: `src/main.ts` - Add new global variable if needed to track new input mode
 
-**Utilities (Shared Helpers):**
-- TypeScript helpers: Create in `src/` with appropriate name (e.g., `src/utils.ts`)
-- Rust helpers: Add module to `src-tauri/src/` or extend existing module
-- Import/export: Use standard ES modules for TS, crate visibility for Rust
+**New Command (IPC):**
+- Backend: `src-tauri/src/commands.rs` - Define new async function with `#[tauri::command]` attribute
+- Frontend: `src/main.ts` - Call via `invoke('command_name', { params })`
+- Register: `src-tauri/src/lib.rs` - Add to `invoke_handler!(tauri::generate_handler![...])`
 
-**New Styling:**
-- Global/theme: `src/styles.css` - Add to root selectors or new section
-- Component-specific: Add near related selector (e.g., glow effects grouped)
-- Color constants: Define in `:root`, reuse via `var(--name)`
+**New Tauri Plugin:**
+- Declare: `src-tauri/Cargo.toml` - Add dependency: `tauri-plugin-xxx = "x.y.z"`
+- Initialize: `src-tauri/src/lib.rs` - Add `.plugin(tauri_plugin_xxx::init())` to builder
+- Use: Any command or frontend code via plugin API
+
+**Utilities & Helpers:**
+- Shared color logic: `src/renderer.ts::colorToCSS()`, `getGlowColor()`, `getIndexedColor()`
+- Escape sequence translation: `src/keyboard.ts::translateKeyEvent()`
+- Escape sequence handling: `src-tauri/src/terminal.rs::TerminalPerformer` methods
 
 ## Special Directories
 
-**`src-tauri/target/`:**
-- Purpose: Rust build artifacts (debug/release)
-- Generated: Yes
+**`src-tauri/gen/`**
+- Purpose: Tauri-generated code (Rust + TypeScript bindings)
+- Generated: Yes (via `tauri build` or `tauri dev`)
 - Committed: No (in .gitignore)
-- Clean: Run `cargo clean` to remove
 
-**`src-tauri/gen/`:**
-- Purpose: Generated Tauri type definitions and schemas
-- Generated: Yes (by Tauri during build)
-- Committed: No (in .gitignore)
-- Purpose: Provides TypeScript types for Rust commands
+**`src-tauri/icons/`**
+- Purpose: App icons for installers and desktop shortcuts
+- Generated: No (manually added or designed)
+- Committed: Yes (source icons)
 
-**`.planning/codebase/`:**
-- Purpose: Analysis documents for development reference
-- Generated: Yes (by gsd-map-codebase agent)
-- Committed: Typically yes (helps team understanding)
-- Contents: ARCHITECTURE.md, STRUCTURE.md, etc.
+**`src-tauri/capabilities/`**
+- Purpose: Tauri security permission configs
+- Contains: `default.json` - permissions for stable APIs
+- Committed: Yes (configured)
 
-## Project Structure Summary
+**`dist/`**
+- Purpose: Frontend build output
+- Contents: Bundled JS, CSS, HTML from Vite
+- Generated: Yes (`pnpm build`)
+- Committed: No (.gitignore)
 
-| Layer | Technology | Entry | Purpose |
-|-------|-----------|-------|---------|
-| Frontend | TypeScript + Vite | `src/main.ts` | UI, keyboard, rendering |
-| Backend | Rust + Tauri | `src-tauri/src/lib.rs` | Terminal emulation, PTY |
-| IPC Bridge | Tauri Commands | `src-tauri/src/commands.rs` | Frontend-backend communication |
-| UI Shell | HTML + CSS | `index.html` | Window structure, theme |
-| Package Mgmt | npm + Cargo | `package.json` + `Cargo.toml` | Dependencies, build config |
+**`node_modules/`**
+- Purpose: npm dependencies cache
+- Generated: Yes (`pnpm install`)
+- Committed: No (.gitignore)
 
 ---
 
-*Structure analysis: 2026-01-24*
+*Structure analysis: 2026-01-25*
