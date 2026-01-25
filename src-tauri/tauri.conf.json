@@ -1,7 +1,7 @@
 {
-  "productName": "Synthwave Terminal",
+  "productName": "SYNTH Terminal",
   "version": "0.1.0",
-  "identifier": "com.synthwave.terminal",
+  "identifier": "com.synth.terminal",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:5173",
@@ -12,7 +12,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Synthwave Terminal",
+        "title": "SYNTH Terminal",
         "theme": "Dark",
         "width": 900,
         "height": 600,
@@ -25,7 +25,7 @@
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "acceptFirstMouse": true,
-        "tabbingIdentifier": "synthwave-terminal"
+        "tabbingIdentifier": "synth-terminal"
       }
     ],
     "macOSPrivateApi": true,

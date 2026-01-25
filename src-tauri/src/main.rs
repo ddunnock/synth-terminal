@@ -1,4 +1,4 @@
 #[cfg(desktop)]
 fn main() {
-    synthwave_terminal_lib::run()
+    synth_terminal_lib::run()
 }

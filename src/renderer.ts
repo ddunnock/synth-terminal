@@ -10,7 +10,7 @@
 
 import type { Cell, Color, NamedColor, ScreenState, ScreenUpdate } from './main';
 
-// Synthwave color palette
+// SYNTH color palette
 const COLORS: Record<NamedColor, string> = {
   Black: '#261a3c',
   Red: '#ff4678',

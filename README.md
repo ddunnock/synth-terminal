@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="SYNTHTerminal-Logo.png" width="500" />
+  <img src="SYNTHTerminal-Logo.png" width="1024" />
 </div>
 
 # Synth Terminal 🌆
@@ -26,7 +26,7 @@ A beautiful, fast terminal emulator with neon glow effects, built with Tauri and
 └─────────────────────┬───────────────────────────┘
                       │ IPC (Tauri Commands)
 ┌─────────────────────▼───────────────────────────┐
-│              Rust Backend                       │
+│                   Rust Backend                  │
 │  ┌─────────────┐ ┌─────────────┐ ┌───────────┐  │
 │  │ PTY Manager │ │ VT Parser   │ │  Screen   │  │
 │  │ (portable-  │ │ (vte crate) │ │  Buffer   │  │

@@ -19,8 +19,9 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.9.6",
+    "@types/node": "^25.0.10",
+    "tauri-plugin-mcp": "file:../tauri-plugin-mcp",
     "typescript": "^5.9.3",
-    "vite": "^7.3.1",
-    "tauri-plugin-mcp": "file:../tauri-plugin-mcp"
+    "vite": "^7.3.1"
   }
 }

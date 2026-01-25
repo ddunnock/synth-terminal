@@ -1,5 +1,5 @@
 /**
- * Synthwave Terminal - Main Entry Point
+ * SYNTH Terminal - Main Entry Point
  */
 
 import './styles.css';
