@@ -1,5 +1,11 @@
 /**
- * Terminal Renderer - Canvas + DOM hybrid for glow effects
+ * Terminal Renderer - Pure Canvas with shadowBlur glow effects
+ *
+ * Uses multi-pass canvas rendering for neon glow:
+ * 1. Outer glow (diffuse, low alpha)
+ * 2. Middle glow (concentrated)
+ * 3. Inner glow (hot center)
+ * 4. Sharp text on top
  */
 
 import type { Cell, Color, NamedColor, ScreenState, ScreenUpdate } from './main';
@@ -26,27 +32,36 @@ const COLORS: Record<NamedColor, string> = {
   Background: 'transparent',
 };
 
-// 256-color palette (simplified - first 16 map to named)
+// Glow colors for different color categories
+const GLOW_COLORS: Record<string, string> = {
+  red: '#ff4678',
+  magenta: '#ff6ec6',
+  cyan: '#00ffff',
+  blue: '#639bff',
+  green: '#75ff87',
+  yellow: '#fff164',
+  white: '#a8c8ff', // Subtle blue tint for white
+};
+
+
 function getIndexedColor(index: number): string {
   if (index < 16) {
     const names: NamedColor[] = [
       'Black', 'Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan', 'White',
-      'BrightBlack', 'BrightRed', 'BrightGreen', 'BrightYellow', 
+      'BrightBlack', 'BrightRed', 'BrightGreen', 'BrightYellow',
       'BrightBlue', 'BrightMagenta', 'BrightCyan', 'BrightWhite',
     ];
     return COLORS[names[index]];
   }
-  
+
   if (index < 232) {
-    // 216-color cube (6x6x6)
     const i = index - 16;
     const r = Math.floor(i / 36) * 51;
     const g = Math.floor((i % 36) / 6) * 51;
     const b = (i % 6) * 51;
     return `rgb(${r}, ${g}, ${b})`;
   }
-  
-  // Grayscale
+
   const gray = (index - 232) * 10 + 8;
   return `rgb(${gray}, ${gray}, ${gray})`;
 }
@@ -65,41 +80,42 @@ function colorToCSS(color: Color): string {
   return COLORS.Foreground;
 }
 
-// Check if a color should have glow effect
-function shouldGlow(color: Color): boolean {
+// Get glow color category for a color
+function getGlowColor(color: Color): string {
   if ('Named' in color) {
-    // Glow for neon colors
-    return ['Red', 'Green', 'Yellow', 'Blue', 'Magenta', 'Cyan',
-            'BrightRed', 'BrightGreen', 'BrightYellow', 'BrightBlue',
-            'BrightMagenta', 'BrightCyan'].includes(color.Named);
-  }
-  if ('Rgb' in color) {
-    // Glow for bright colors
-    const [r, g, b] = color.Rgb;
-    return Math.max(r, g, b) > 200;
-  }
-  return false;
-}
-
-// Check if a color is white/light gray (for default glow)
-function isWhitish(color: Color): boolean {
-  if ('Named' in color) {
-    return ['White', 'BrightWhite', 'Foreground'].includes(color.Named);
+    const name = color.Named.toLowerCase();
+    if (name.includes('red')) return GLOW_COLORS.red;
+    if (name.includes('magenta')) return GLOW_COLORS.magenta;
+    if (name.includes('cyan')) return GLOW_COLORS.cyan;
+    if (name.includes('blue')) return GLOW_COLORS.blue;
+    if (name.includes('green')) return GLOW_COLORS.green;
+    if (name.includes('yellow')) return GLOW_COLORS.yellow;
+    if (name.includes('white') || name === 'foreground') return GLOW_COLORS.white;
   }
   if ('Indexed' in color) {
     const idx = color.Indexed;
-    // Standard white (7) or bright white (15)
-    if (idx === 7 || idx === 15) return true;
-    // Grayscale range (232-255), pick lighter ones (>240)
-    if (idx >= 240 && idx <= 255) return true;
-    return false;
+    if (idx === 7 || idx === 15 || idx >= 240) return GLOW_COLORS.white;
   }
   if ('Rgb' in color) {
     const [r, g, b] = color.Rgb;
-    // All channels high and similar = whitish
-    const min = Math.min(r, g, b);
-    const max = Math.max(r, g, b);
-    return min > 180 && (max - min) < 40;
+    // Whitish colors
+    if (Math.min(r, g, b) > 180) return GLOW_COLORS.white;
+    // Determine dominant color
+    if (r > g && r > b) return GLOW_COLORS.red;
+    if (g > r && g > b) return GLOW_COLORS.green;
+    if (b > r && b > g) return GLOW_COLORS.blue;
+  }
+  return GLOW_COLORS.white;
+}
+
+// Check if color should have reduced glow (dim, black, etc)
+function shouldReduceGlow(color: Color, dim: boolean): boolean {
+  if (dim) return true;
+  if ('Named' in color) {
+    return color.Named === 'Black' || color.Named === 'BrightBlack';
+  }
+  if ('Indexed' in color) {
+    return color.Indexed === 0 || color.Indexed === 8;
   }
   return false;
 }
@@ -117,29 +133,67 @@ export class TerminalRenderer {
   private cursorY: number = 0;
   private cursorVisible: boolean = true;
   private cursorElement: HTMLElement | null = null;
-  
+  private dpr: number;
+  private font: string;
+  private glowPhase: number = 0;
+  private flickerOff: boolean = false;
+  private animationId: number | null = null;
+  private lastRenderTime: number = 0;
+
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, cols: number, rows: number) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d')!;
+    this.ctx = canvas.getContext('2d', { alpha: true })!;
     this.overlay = overlay;
     this.cols = cols;
     this.rows = rows;
-    
+    this.dpr = window.devicePixelRatio || 1;
+    this.font = '13px "Maple Mono NF", "MesloLGS NF", "Fira Code", monospace';
+
     // Initialize cell grid
     this.cells = this.createEmptyGrid(cols, rows);
-    
+
     // Calculate character dimensions
     this.charWidth = 0;
     this.charHeight = 0;
     this.measureFont();
-    
+
     // Setup canvas size
     this.setupCanvas();
-    
-    // Create cursor element
+
+    // Create cursor element (DOM for blinking animation)
     this.createCursor();
+
+    // Start glow pulsation animation loop
+    this.startGlowAnimation();
   }
-  
+
+  private startGlowAnimation() {
+    const animate = (timestamp: number) => {
+      // Update glow phase (2 second cycle like the original CSS)
+      this.glowPhase = (timestamp % 2000) / 2000;
+
+      // Flicker effect - completely cut glow at pseudo-random points
+      // Uses a 4 second cycle with specific off-points to feel random but infrequent
+      const flickerPhase = (timestamp % 4000) / 4000; // 0-1 over 4 seconds
+      // Flicker off at ~18%, ~22%, ~65% of cycle (brief moments)
+      const flickerWidth = 0.008; // How long the flicker-off lasts (~32ms)
+      this.flickerOff =
+        (flickerPhase > 0.18 && flickerPhase < 0.18 + flickerWidth) ||
+        (flickerPhase > 0.22 && flickerPhase < 0.22 + flickerWidth) ||
+        (flickerPhase > 0.65 && flickerPhase < 0.65 + flickerWidth);
+
+      // Only re-render if enough time has passed (throttle to ~60fps for smooth flicker)
+      if (timestamp - this.lastRenderTime > 16) {
+        this.lastRenderTime = timestamp;
+        this.render();
+      }
+
+      this.animationId = requestAnimationFrame(animate);
+    };
+
+    this.animationId = requestAnimationFrame(animate);
+  }
+
   private createEmptyGrid(cols: number, rows: number): Cell[][] {
     const grid: Cell[][] = [];
     for (let y = 0; y < rows; y++) {
@@ -165,191 +219,236 @@ export class TerminalRenderer {
     }
     return grid;
   }
-  
+
   private measureFont() {
-    this.ctx.font = '13px "Maple Mono NF", "MesloLGS NF", monospace';
+    this.ctx.font = this.font;
     const metrics = this.ctx.measureText('M');
     this.charWidth = metrics.width;
-    this.charHeight = 18; // Line height
+    this.charHeight = 18;
 
-    // Fallback if font measurement fails
     if (this.charWidth <= 0 || !Number.isFinite(this.charWidth)) {
-      console.warn('[renderer] Font measurement failed, using fallback width of 8px');
+      console.warn('[renderer] Font measurement failed, using fallback');
       this.charWidth = 8;
     }
     console.log('[renderer] Font measured:', this.charWidth, 'x', this.charHeight);
   }
-  
+
   private setupCanvas() {
     const container = this.canvas.parentElement!;
     const rect = container.getBoundingClientRect();
-    console.log('[renderer] Container rect:', rect.width, 'x', rect.height);
 
-    // Set canvas size (accounting for device pixel ratio for crisp text)
-    const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = (rect.width - 24) * dpr;
-    this.canvas.height = (rect.height - 24) * dpr;
+    // Set canvas size with DPR for crisp rendering
+    this.canvas.width = (rect.width - 24) * this.dpr;
+    this.canvas.height = (rect.height - 24) * this.dpr;
     this.canvas.style.width = `${rect.width - 24}px`;
     this.canvas.style.height = `${rect.height - 24}px`;
-    console.log('[renderer] Canvas size:', this.canvas.width, 'x', this.canvas.height, 'at dpr', dpr);
 
-    // Reset transform before scaling (prevents cumulative scaling on resize)
+    // Reset and scale context
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.ctx.scale(dpr, dpr);
-    this.ctx.font = '13px "Maple Mono NF", "MesloLGS NF", monospace';
+    this.ctx.scale(this.dpr, this.dpr);
+    this.ctx.font = this.font;
     this.ctx.textBaseline = 'top';
   }
-  
+
   private createCursor() {
+    // Clear existing cursor if any
+    if (this.cursorElement) {
+      this.cursorElement.remove();
+    }
+
     this.cursorElement = document.createElement('div');
     this.cursorElement.className = 'cursor';
-    this.cursorElement.style.width = `2px`;
+    this.cursorElement.style.width = '2px';
     this.cursorElement.style.height = `${this.charHeight}px`;
     this.overlay.appendChild(this.cursorElement);
   }
-  
+
   private updateCursor() {
     if (!this.cursorElement) return;
 
     const left = this.cursorX * this.charWidth;
     const top = this.cursorY * this.charHeight;
-    console.log(`[renderer] cursor position: (${this.cursorX}, ${this.cursorY}) -> (${left}px, ${top}px), visible: ${this.cursorVisible}`);
 
     this.cursorElement.style.left = `${left}px`;
     this.cursorElement.style.top = `${top}px`;
     this.cursorElement.style.display = this.cursorVisible ? 'block' : 'none';
   }
-  
+
+  /**
+   * Draw text with neon glow effect
+   * Uses shadow-only approach to keep text crisp
+   */
+  private drawGlowText(
+    text: string,
+    x: number,
+    y: number,
+    textColor: string,
+    glowColor: string,
+    bold: boolean,
+    italic: boolean,
+    reduceGlow: boolean
+  ) {
+    const ctx = this.ctx;
+
+    // Build font string
+    let fontStyle = '';
+    if (italic) fontStyle += 'italic ';
+    if (bold) fontStyle += 'bold ';
+    ctx.font = fontStyle + this.font;
+
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+
+    if (reduceGlow || this.flickerOff) {
+      // No glow for dim/dark text OR during flicker-off moments
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = textColor;
+      ctx.fillText(text, x, y);
+      return;
+    }
+
+    // Calculate pulsating glow intensity
+    const pulse = Math.sin(this.glowPhase * Math.PI); // 0 -> 1 -> 0
+
+    // 1. Far outer colored glow (spreads wide)
+    ctx.fillStyle = glowColor;
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = 15 + pulse * 10;
+    ctx.fillText(text, x, y);
+
+    // 2. Mid colored glow
+    ctx.shadowBlur = 8 + pulse * 5;
+    ctx.fillText(text, x, y);
+
+    // 3. Inner white glow (hot center)
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = '#ffffff';
+    ctx.shadowBlur = 4 + pulse * 2;
+    ctx.fillText(text, x, y);
+
+    // 4. Crisp text on top (no blur)
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = textColor;
+    ctx.fillText(text, x, y);
+  }
+
   resize(cols: number, rows: number) {
     this.cols = cols;
     this.rows = rows;
     this.cells = this.createEmptyGrid(cols, rows);
     this.setupCanvas();
+    this.measureFont();
   }
-  
+
   renderFullScreen(state: ScreenState) {
-    console.log('[renderer] renderFullScreen:', state.cols, 'x', state.rows, 'cursor at', state.cursor_x, state.cursor_y);
     this.cols = state.cols;
     this.rows = state.rows;
     this.cells = state.cells;
     this.cursorX = state.cursor_x;
     this.cursorY = state.cursor_y;
     this.cursorVisible = state.cursor_visible;
-
     this.render();
   }
 
   applyUpdate(update: ScreenUpdate) {
-    console.log('[renderer] applyUpdate:', update.dirty_rows.length, 'dirty rows, cursor at', update.cursor_x, update.cursor_y);
-    // Apply dirty rows
     for (const [rowIndex, rowCells] of update.dirty_rows) {
       if (rowIndex < this.cells.length) {
         this.cells[rowIndex] = rowCells;
-        // Log first non-empty cell in this row
-        const nonEmpty = rowCells.find(c => c.char !== ' ');
-        if (nonEmpty) {
-          console.log('[renderer] Row', rowIndex, 'has content, first char:', nonEmpty.char);
-        }
       }
     }
 
     this.cursorX = update.cursor_x;
     this.cursorY = update.cursor_y;
     this.cursorVisible = update.cursor_visible;
-
     this.render();
   }
-  
+
   private render() {
+    const ctx = this.ctx;
+
     // Clear canvas
-    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-
-    // Clear overlay (use removeChild to avoid innerHTML)
-    while (this.overlay.firstChild) {
-      this.overlay.removeChild(this.overlay.firstChild);
-    }
-    this.createCursor();
-
-    console.log('[renderer] render() called, charWidth:', this.charWidth, 'charHeight:', this.charHeight, 'cells:', this.cells.length, 'x', this.cells[0]?.length);
+    ctx.clearRect(0, 0, this.canvas.width / this.dpr, this.canvas.height / this.dpr);
 
     // Render each cell
     for (let y = 0; y < this.rows && y < this.cells.length; y++) {
       const row = this.cells[y];
-      let rowHtml = '';
-      
+      const yPos = y * this.charHeight;
+
       for (let x = 0; x < this.cols && x < row.length; x++) {
         const cell = row[x];
-        const char = cell.char === ' ' ? '\u00A0' : cell.char; // Non-breaking space
-        
-        if (cell.style.hidden) {
-          rowHtml += `<span class="cell" style="width: ${this.charWidth}px;">\u00A0</span>`;
+        const xPos = x * this.charWidth;
+
+        if (cell.style.hidden || cell.char === ' ') {
           continue;
         }
-        
-        const fgColor = cell.style.reverse 
-          ? colorToCSS(cell.style.bg) 
+
+        // Handle reverse video
+        const fgColor = cell.style.reverse
+          ? colorToCSS(cell.style.bg)
           : colorToCSS(cell.style.fg);
-        const bgColor = cell.style.reverse 
-          ? colorToCSS(cell.style.fg) 
+        const bgColor = cell.style.reverse
+          ? colorToCSS(cell.style.fg)
           : colorToCSS(cell.style.bg);
-        
-        // Build class list
-        const classes = ['cell'];
-        if (cell.style.bold) classes.push('cell-bold');
-        if (cell.style.italic) classes.push('cell-italic');
-        if (cell.style.underline) classes.push('cell-underline');
-        if (cell.style.dim) classes.push('cell-dim');
-        
-        // Add glow class based on color
-        if (!cell.style.dim) {
-          if ('Named' in cell.style.fg) {
-            const colorName = cell.style.fg.Named.toLowerCase();
-            if (colorName.includes('red') || colorName.includes('magenta')) {
-              classes.push('glow-keyword');
-            } else if (colorName.includes('cyan') || colorName.includes('blue')) {
-              classes.push('glow-function');
-            } else if (colorName.includes('green')) {
-              classes.push('glow-string');
-            } else if (colorName.includes('yellow')) {
-              classes.push('glow-number');
-            } else if (isWhitish(cell.style.fg)) {
-              classes.push('glow-default');
-            }
-          } else if (isWhitish(cell.style.fg)) {
-            // Indexed or RGB white-ish colors get default glow
-            classes.push('glow-default');
-          } else if (shouldGlow(cell.style.fg)) {
-            // Other bright RGB colors get default glow
-            classes.push('glow-default');
-          }
-        }
-        
-        // Build inline styles - width is critical for monospace alignment
-        let style = `color: ${fgColor}; width: ${this.charWidth}px;`;
+
+        // Draw background if not transparent
         if (bgColor !== 'transparent') {
-          style += ` background: ${bgColor};`;
-        }
-        if (cell.style.strikethrough) {
-          style += ' text-decoration: line-through;';
+          ctx.fillStyle = bgColor;
+          ctx.fillRect(xPos, yPos, this.charWidth, this.charHeight);
         }
 
-        rowHtml += `<span class="${classes.join(' ')}" style="${style}">${this.escapeHtml(char)}</span>`;
+        // Get glow color based on foreground
+        const effectiveFg = cell.style.reverse ? cell.style.bg : cell.style.fg;
+        const glowColor = getGlowColor(effectiveFg);
+        const reduceGlow = shouldReduceGlow(effectiveFg, cell.style.dim);
+
+        // Draw text with glow
+        this.drawGlowText(
+          cell.char,
+          xPos,
+          yPos,
+          fgColor,
+          glowColor,
+          cell.style.bold,
+          cell.style.italic,
+          reduceGlow
+        );
+
+        // Draw underline
+        if (cell.style.underline) {
+          ctx.strokeStyle = fgColor;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(xPos, yPos + this.charHeight - 2);
+          ctx.lineTo(xPos + this.charWidth, yPos + this.charHeight - 2);
+          ctx.stroke();
+        }
+
+        // Draw strikethrough
+        if (cell.style.strikethrough) {
+          ctx.strokeStyle = fgColor;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(xPos, yPos + this.charHeight / 2);
+          ctx.lineTo(xPos + this.charWidth, yPos + this.charHeight / 2);
+          ctx.stroke();
+        }
       }
-      
-      const rowDiv = document.createElement('div');
-      rowDiv.style.height = `${this.charHeight}px`;
-      rowDiv.style.lineHeight = `${this.charHeight}px`;
-      rowDiv.innerHTML = rowHtml;
-      this.overlay.appendChild(rowDiv);
     }
-    
+
     // Update cursor position
     this.updateCursor();
   }
-  
-  private escapeHtml(text: string): string {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+
+  destroy() {
+    if (this.animationId !== null) {
+      cancelAnimationFrame(this.animationId);
+      this.animationId = null;
+    }
+    if (this.cursorElement) {
+      this.cursorElement.remove();
+      this.cursorElement = null;
+    }
   }
 }

@@ -227,9 +227,10 @@ body {
   left: 12px;
   right: 12px;
   bottom: 12px;
+  /* Glow animation is handled by JS render loop for per-character pulsation */
 }
 
-/* This overlay is for DOM-based glow text rendering */
+/* Overlay is now only used for the cursor (canvas handles text rendering) */
 #terminal-overlay {
   position: absolute;
   top: 12px;
@@ -237,10 +238,6 @@ body {
   right: 12px;
   bottom: 12px;
   pointer-events: none;
-  font-family: var(--font-family);
-  font-size: var(--font-size);
-  line-height: var(--line-height);
-  white-space: pre;
   overflow: hidden;
 }
 

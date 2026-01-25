@@ -2,8 +2,10 @@
  * Synthwave Terminal - Main Entry Point
  */
 
+import './styles.css';
 import { invoke, Channel } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { setLiquidGlassEffect } from 'tauri-plugin-liquid-glass-api';
 import { TerminalRenderer } from './renderer';
 import { setupKeyboardHandler, setBracketedPasteMode } from './keyboard';
 
@@ -185,6 +187,18 @@ function setupWindowControls() {
 
 // Main initialization
 document.addEventListener('DOMContentLoaded', async () => {
+  // Apply liquid glass effect (19% opacity dark tint, blur handled by system)
+  // Hex alpha: 30 = ~19% (48/255)
+  try {
+    await setLiquidGlassEffect({
+      tintColor: '#1a112830', // Dark purple tint at 19% opacity
+      cornerRadius: 10,
+    });
+    console.log('Liquid glass effect applied');
+  } catch (error) {
+    console.warn('Liquid glass not available:', error);
+  }
+
   setupWindowControls();
   await initTerminal();
   
