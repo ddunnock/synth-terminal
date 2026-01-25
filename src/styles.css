@@ -1,0 +1,414 @@
+/* =============================================================================
+   Synthwave Terminal - Styles with Glow Effects
+   ============================================================================= */
+
+:root {
+  /* Synthwave Color Palette */
+  --bg-primary: #261a3c;
+  --bg-secondary: #1a1128;
+  --fg-primary: #f0ebfa;
+  --fg-muted: #614d94;
+  
+  /* Neon Colors */
+  --neon-pink: #ff2975;
+  --neon-cyan: #00ffff;
+  --neon-purple: #b026ff;
+  --neon-green: #75ff87;
+  --neon-yellow: #fff164;
+  --neon-orange: #ff6ec6;
+  --neon-blue: #639bff;
+  
+  /* ANSI Colors */
+  --ansi-black: #261a3c;
+  --ansi-red: #ff4678;
+  --ansi-green: #75ff87;
+  --ansi-yellow: #fff164;
+  --ansi-blue: #639bff;
+  --ansi-magenta: #ff6ec6;
+  --ansi-cyan: #00ffff;
+  --ansi-white: #f0ebfa;
+  
+  --ansi-bright-black: #614d7a;
+  --ansi-bright-red: #ff6e96;
+  --ansi-bright-green: #91ffa3;
+  --ansi-bright-yellow: #fff896;
+  --ansi-bright-blue: #87b8ff;
+  --ansi-bright-magenta: #ff91d7;
+  --ansi-bright-cyan: #66ffff;
+  --ansi-bright-white: #ffffff;
+  
+  /* Glow intensities - synthwave-vscode inspired (smaller, semi-transparent) */
+  --glow-base: 0 0 2px #100c0f;  /* Dark base for depth */
+  --glow-sm: 0 0 2px;
+  --glow-md: 0 0 5px;
+  --glow-lg: 0 0 8px;
+
+  /* Semi-transparent glow colors (hex alpha: 33=20%, 55=33%, 75=46%) */
+  --glow-pink: #ff297555;
+  --glow-cyan: #00ffff55;
+  --glow-green: #75ff8755;
+  --glow-yellow: #fff16455;
+  --glow-purple: #b026ff55;
+  --glow-orange: #ff6ec655;
+
+  /* Hot-center text colors (near-white with slight tint for readability) */
+  --text-pink: #fff5f6;
+  --text-cyan: #f0ffff;
+  --text-green: #f4fff5;
+  --text-yellow: #fffef4;
+  --text-purple: #faf5ff;
+  --text-orange: #fff5fa;
+  
+  /* Font */
+  --font-family: 'Maple Mono NF', 'MesloLGS NF', 'Fira Code', monospace;
+  --font-size: 13px;
+  --line-height: 1.4;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  font-family: var(--font-family);
+  font-size: var(--font-size);
+  color: var(--fg-primary);
+  /* Retina font rendering */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* -----------------------------------------------------------------------------
+   Title Bar
+   ----------------------------------------------------------------------------- */
+
+#titlebar {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  background: transparent;
+  border-bottom: 1px solid var(--neon-pink);
+  -webkit-app-region: drag;
+  user-select: none;
+  position: relative;
+}
+
+/* Animated glow line under titlebar */
+#titlebar::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--neon-pink),
+    var(--neon-purple),
+    var(--neon-pink),
+    transparent
+  );
+  background-size: 200% 100%;
+  animation: separator-pulse 3s ease-in-out infinite;
+  box-shadow:
+    0 0 4px var(--neon-pink),
+    0 0 8px var(--neon-pink),
+    0 0 12px rgba(255, 41, 117, 0.5);
+}
+
+@keyframes separator-pulse {
+  0%, 100% {
+    background-position: 0% 50%;
+    opacity: 0.8;
+  }
+  50% {
+    background-position: 100% 50%;
+    opacity: 1;
+  }
+}
+
+.titlebar-drag {
+  flex: 1;
+}
+
+.titlebar-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  color: var(--fg-muted);
+  text-shadow: var(--glow-sm) var(--neon-pink);
+}
+
+.titlebar-controls {
+  display: flex;
+  gap: 8px;
+  padding-right: 12px;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-btn {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: none;
+  font-size: 8px;
+  line-height: 12px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.titlebar-btn.close {
+  background: var(--neon-pink);
+  color: transparent;
+}
+
+.titlebar-btn.close:hover {
+  background: #ff5f5f;
+  color: var(--bg-primary);
+}
+
+.titlebar-btn.minimize {
+  background: var(--neon-yellow);
+  color: transparent;
+}
+
+.titlebar-btn.minimize:hover {
+  color: var(--bg-primary);
+}
+
+.titlebar-btn.maximize {
+  background: var(--neon-green);
+  color: transparent;
+}
+
+.titlebar-btn.maximize:hover {
+  color: var(--bg-primary);
+}
+
+/* -----------------------------------------------------------------------------
+   Terminal Container
+   ----------------------------------------------------------------------------- */
+
+#terminal-container {
+  flex: 1;
+  position: relative;
+  padding: 12px;
+  overflow: hidden;
+}
+
+#terminal-canvas {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+}
+
+/* This overlay is for DOM-based glow text rendering */
+#terminal-overlay {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  pointer-events: none;
+  font-family: var(--font-family);
+  font-size: var(--font-size);
+  line-height: var(--line-height);
+  white-space: pre;
+  overflow: hidden;
+}
+
+/* -----------------------------------------------------------------------------
+   Glow Text Classes (applied via JS)
+   ----------------------------------------------------------------------------- */
+
+.cell {
+  display: inline-block;
+  text-align: center;
+  vertical-align: top;
+  overflow: visible;  /* Allow glow to extend beyond cell boundaries */
+  /* Crisp text on Retina */
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "kern" 1;
+}
+
+/* Keyword glow (for syntax highlighting) - pink/magenta */
+.glow-keyword {
+  color: var(--text-pink);
+  text-shadow:
+    0 0 4px #fff,                /* White hot center */
+    0 0 8px var(--neon-pink),    /* Inner neon glow */
+    0 0 12px var(--glow-pink),   /* Outer soft glow */
+    0 0 20px var(--glow-pink);   /* Ambient glow */
+}
+
+/* Function glow - cyan */
+.glow-function {
+  color: var(--text-cyan);
+  text-shadow:
+    0 0 4px #fff,
+    0 0 8px var(--neon-cyan),
+    0 0 12px var(--glow-cyan),
+    0 0 20px var(--glow-cyan);
+}
+
+/* String glow - green */
+.glow-string {
+  color: var(--text-green);
+  text-shadow:
+    0 0 4px #fff,
+    0 0 8px var(--neon-green),
+    0 0 12px var(--glow-green);
+}
+
+/* Number glow - yellow/orange */
+.glow-number {
+  color: var(--text-orange);
+  text-shadow:
+    0 0 4px #fff,
+    0 0 8px var(--neon-orange),
+    0 0 12px var(--glow-orange);
+}
+
+/* Comment (no glow, dimmed) */
+.glow-comment {
+  color: var(--fg-muted);
+  font-style: italic;
+}
+
+/* Prompt glow - purple */
+.glow-prompt {
+  color: var(--text-purple);
+  text-shadow:
+    0 0 4px #fff,
+    0 0 8px var(--neon-purple),
+    0 0 12px var(--glow-purple),
+    0 0 20px var(--glow-purple);
+}
+
+/* Bold text gets slightly more glow */
+.cell-bold {
+  font-weight: bold;
+  filter: brightness(1.1);
+}
+
+.cell-bold.glow-keyword,
+.cell-bold.glow-function,
+.cell-bold.glow-string,
+.cell-bold.glow-prompt {
+  text-shadow:
+    0 0 5px #fff,
+    0 0 10px currentColor,
+    0 0 15px currentColor,
+    0 0 25px currentColor;
+}
+
+/* Italic text */
+.cell-italic {
+  font-style: italic;
+}
+
+/* Underline */
+.cell-underline {
+  text-decoration: underline;
+}
+
+/* Cursor */
+.cursor {
+  position: absolute;
+  background: var(--neon-pink);
+  box-shadow:
+    0 0 4px #fff,
+    0 0 8px var(--neon-pink),
+    0 0 12px var(--glow-pink),
+    0 0 20px var(--glow-pink);
+  animation: cursor-blink 1s infinite;
+}
+
+@keyframes cursor-blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
+}
+
+/* Selection */
+.cell-selected {
+  background: rgba(176, 38, 255, 0.4);
+}
+
+/* -----------------------------------------------------------------------------
+   Scrollbar
+   ----------------------------------------------------------------------------- */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-secondary);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--fg-muted);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--neon-purple);
+}
+
+/* -----------------------------------------------------------------------------
+   Special Effects
+   ----------------------------------------------------------------------------- */
+
+/* Scanline effect (optional, toggle with class) */
+#app.scanlines::after {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.1) 0px,
+    rgba(0, 0, 0, 0.1) 1px,
+    transparent 1px,
+    transparent 2px
+  );
+  pointer-events: none;
+  z-index: 1000;
+}
+
+/* CRT flicker effect (optional) */
+@keyframes flicker {
+  0% { opacity: 0.97; }
+  50% { opacity: 1; }
+  100% { opacity: 0.98; }
+}
+
+#app.crt-flicker {
+  animation: flicker 0.1s infinite;
+}
