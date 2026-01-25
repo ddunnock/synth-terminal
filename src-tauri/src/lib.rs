@@ -1,4 +1,4 @@
-//! Synthwave Terminal - A beautiful terminal emulator with glow effects
+//! Synth Terminal - A beautiful terminal emulator with glow effects
 //!
 //! Architecture:
 //! - PTY management in Rust (fast)
