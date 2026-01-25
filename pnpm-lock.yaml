@@ -21,6 +21,9 @@ importers:
       '@tauri-apps/cli':
         specifier: ^2.9.6
         version: 2.9.6
+      tauri-plugin-mcp:
+        specifier: file:../tauri-plugin-mcp
+        version: file:../tauri-plugin-mcp
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -440,6 +443,9 @@ packages:
     peerDependencies:
       '@tauri-apps/api': ^2.0.0
 
+  tauri-plugin-mcp@file:../tauri-plugin-mcp:
+    resolution: {directory: ../tauri-plugin-mcp, type: directory}
+
   tinyglobby@0.2.15:
     resolution: {integrity: sha512-j2Zq4NyQYG5XMST4cbs02Ak8iJUdxRM0XI5QyxXuZOzKOINmWurp3smXu3y5wDcJrptwpSjgXHzIQxR0omXljQ==}
     engines: {node: '>=12.0.0'}
@@ -781,6 +787,10 @@ snapshots:
   source-map-js@1.2.1: {}
 
   tauri-plugin-liquid-glass-api@0.1.6(@tauri-apps/api@2.9.1):
+    dependencies:
+      '@tauri-apps/api': 2.9.1
+
+  tauri-plugin-mcp@file:../tauri-plugin-mcp:
     dependencies:
       '@tauri-apps/api': 2.9.1
 

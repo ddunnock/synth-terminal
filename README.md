@@ -1,4 +1,8 @@
-# Synthwave Terminal 🌆
+<div align="center">
+  <img src="SYNTHTerminal-Logo.png" width="500" />
+</div>
+
+# Synth Terminal 🌆
 
 A beautiful, fast terminal emulator with neon glow effects, built with Tauri and Rust.
 
@@ -43,7 +47,7 @@ A beautiful, fast terminal emulator with neon glow effects, built with Tauri and
 ### 1. Install Dependencies
 
 ```bash
-cd synthwave-terminal
+cd synth-terminal
 
 # Install JS dependencies
 pnpm install
