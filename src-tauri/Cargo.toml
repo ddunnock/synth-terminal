@@ -3,7 +3,7 @@ name = "synth-terminal"
 version = "0.1.0"
 description = "A SYNTH-themed terminal emulator with glow effects"
 authors = ["David Dunnock"]
-license = "MIT"
+license = "GPL-3.0-only"
 repository = ""
 edition = "2024"
 

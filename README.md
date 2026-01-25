@@ -2,7 +2,7 @@
   <img src="SYNTHTerminal-Logo.png" width="1024" />
 </div>
 
-# Synth Terminal 🌆
+# SYNTH Terminal 🌆
 
 A beautiful, fast terminal emulator with neon glow effects, built with Tauri and Rust.
 
@@ -115,7 +115,7 @@ Glow is applied via CSS classes in `src/styles.css`:
 ## Project Structure
 
 ```
-synthwave-terminal/
+synth-terminal/
 ├── src/                    # Frontend (TypeScript)
 │   ├── main.ts            # Entry point, Tauri integration
 │   ├── renderer.ts        # Terminal rendering with glow
@@ -185,7 +185,7 @@ Install a Nerd Font and update the font-family in `styles.css`.
 
 ## License
 
-MIT
+GPL-3.0 - See [LICENSE](LICENSE) for details.
 
 ## Credits
 
